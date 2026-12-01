@@ -32,6 +32,12 @@ open http://localhost:3000
 Stop with `docker compose down`. Add `-v` to also delete the Mongo data. Each
 app writes its sample data the first time it reads its collection.
 
+Mongo requires a password, and each app has its own database user that can
+read and write only its own database (created by `mongo/init/create-app-users.js`).
+That script runs only when the data volume is empty. **If you ran an older
+version of this demo, or change a database password, start again with
+`docker compose down -v` and then `up`**; the sample data comes back by itself.
+
 ## Architecture
 
 ```mermaid
@@ -163,7 +169,7 @@ own tile or page:
 | App sends bad widget data | That tile explains the problem. The portal checks the data strictly before drawing (text, numbers, and links that must stay on the portal), so bad data can't break the page. |
 | App breaks halfway through a page | Only that page stops loading. The portal adds its menu while the page streams through, so it never holds a whole page in memory. |
 | Registry file has a typo | The portal keeps using the last good version and logs the problem once. |
-| Mongo is down (or the access hook throws) | The access check fails closed: no apps for anyone whose answer isn't cached. Pages under an app path get a "try again" page (HTTP 503) with the portal menu, API calls a 503 JSON error, the menu shows only Home, and the home page says the check is unavailable. Each check waits up to 3 seconds for Mongo. Sign-in and the rest of the portal keep working, and access comes back on the next request after Mongo returns. |
+| Mongo is down or slow (or the access hook throws or hangs) | The access check fails closed: no apps for anyone whose answer isn't cached. Pages under an app path get a "try again" page (HTTP 503) with the portal menu, API calls a 503 JSON error, the menu shows only Home, and the home page says the check is unavailable. A check gets at most 3 seconds, then counts as failed. Sign-in and the rest of the portal keep working, and access comes back on the next request after Mongo returns. |
 | `AUTH_TOKEN_SECRET` missing or shorter than 32 characters | Sign-in is refused with that message (HTTP 503), no token is ever signed with a weak key, and every existing token is refused. |
 
 The portal container doesn't even wait for team apps to start. It has no
@@ -243,7 +249,8 @@ Works without changes:
 - images use full names (`docker.io/library/...`)
 - the Dockerfiles use no BuildKit-only features
 - containers run as the non-root `node` user, so rootless Podman works
-- the registry mount has the `z` option, so SELinux hosts allow the read
+- the registry and Mongo init script mounts have the `z` option, so SELinux
+  hosts allow the read
 - compose uses no `depends_on` health conditions. The apps retry Mongo on the
   next request instead.
 
@@ -316,7 +323,8 @@ bob: billing, carol: hr, dave: no roles). It says clearly that it is a
 development stand-in: there is no password. Choosing a user posts to
 `/api/sign-in`, which:
 
-- signs a session token in JWT format: HS256 with `AUTH_TOKEN_SECRET`, claims
+- signs a session token in JWT format: HS256 with a key derived from
+  `AUTH_TOKEN_SECRET` (see below), claims
   `sub`, `name`, `roles`, `iss` "portal-dev-idp", `aud` "portal-session",
   `iat`, `exp` (one hour). With no secret, or one shorter than 32 characters,
   it refuses.
@@ -331,8 +339,7 @@ A sign-in or sign-out post must come from the portal's own pages
 (`Sec-Fetch-Site: same-origin`, or for older browsers an `Origin` that names
 the portal's host); anything else is refused. The header shows
 "Sign in" or "Sign out (name)". Signing out deletes the cookie; it does not
-revoke the token, which stays valid until it expires. `compose.yaml` sets the
-same dev-only secret for the portal and every app.
+revoke the token, which stays valid until it expires.
 
 **Team apps never get the session token.** For each request it forwards (and
 each widget it fetches), the portal makes a separate token for that app only:
@@ -340,6 +347,16 @@ same user, `aud` set to the app's id from `apps.json` (for example "billing"),
 valid for 5 minutes. Only the portal accepts `aud` "portal-session", and an app
 with a hook accepts only its own id, so a token an app receives can't be used
 as the portal session or against another app.
+
+**Only the portal holds the master secret** (`AUTH_TOKEN_SECRET`). It never
+signs with it directly. Session tokens use a key made from it for sessions;
+each app's tokens use a key made for that app, HMAC-SHA256(master,
+"app-token:" + app id). An app that checks tokens is given only its own key
+(`APP_TOKEN_KEY`): it can check tokens meant for it, but it can't sign a
+portal session or a token another app would accept. Support has no hook and
+gets no key. Print an app's key with
+`AUTH_TOKEN_SECRET=<secret> node scripts/derive-app-key.mjs <app id>`; the
+dev-only values in `compose.yaml` came from that.
 
 Every token check (the portal's and each app's copy) refuses: a wrong
 signature (compared in constant time), any algorithm but HS256 (including
@@ -416,7 +433,7 @@ docker compose exec mongo mongosh portal --eval \
 Answers are cached for about 60 seconds per user (at most 1000 users), so a
 change shows up within a minute. `lib/access.js` runs the hook and **fails
 closed**: if it throws, returns something that isn't a list, or the database
-can't be reached, the user gets no apps and a 503 "try again". Apps the hook
+can't be reached, or no answer comes within 3 seconds, the user gets no apps and a 503 "try again". Apps the hook
 returns that aren't in the registry are ignored.
 
 ### The app access hook (optional)
@@ -433,10 +450,12 @@ can add its own check at any time without a portal change:
 
 1. Copy `lib/auth.js`, `proxy.js` and `access.js` from `apps/billing` (and their
    tests), and set `AUDIENCE` in `lib/auth.js` to your app's id. `lib/auth.js`
-   checks the token; it trusts the token issuer and secret, not the portal.
+   checks the token; it trusts the token issuer and its own key, not the portal.
    `proxy.js` (Next.js 16's name for middleware) runs it on every request under
    the app's `basePath`, including direct loads on its own port.
-2. Pass `AUTH_TOKEN_SECRET` to the app in `compose.yaml`.
+2. Give the app its own key as `APP_TOKEN_KEY` in `compose.yaml`:
+   `AUTH_TOKEN_SECRET=<secret> node scripts/derive-app-key.mjs <app id>`.
+   Never give an app the master secret.
 3. Write your rule in `access.js`:
 
 ```js
@@ -451,15 +470,38 @@ that throws gives 503. Built files under `/_next/static` stay public. The
 examples: billing allows `billing` or `admin`; hr allows `hr` or `admin`, and
 only `admin` for `/hr/api/admin`. Support has no hook. Nothing in CI requires one.
 
-**Known limits of this demo.** Every app that checks tokens holds the shared
-HS256 secret, so a team with the secret could sign any token, session tokens
-included. Entra ID removes that: apps check public keys and can't sign. Also,
-an app's answers to API calls and file requests pass through the portal
-unchanged (a plain rewrite), so an app could set a `portal_session` cookie
-there; full page loads filter it out. Team app pages are also served from the portal's
-origin, so their scripts could post to the sign-in and sign-out forms. All of
-this stays within "teams are trusted not to attack the portal" and should be
-closed before real use.
+### Known limits
+
+These are accepted for this demo (owner decision): teams are trusted, and
+every change goes through pull request review with the owner as code owner.
+
+- **All zones share one address, so a team's script acts as the user
+  everywhere.** Multi-Zones means every app is served from the portal's
+  origin (`localhost:3000/billing`, `/hr`, ...). The browser sees one site, so
+  script on one team's page can call another team's app, or post to sign-in
+  and sign-out, as the signed-in user, and the portal can't tell it apart from
+  the user clicking. The Content-Security-Policy below only stops scripts from
+  other sites. Removing this needs each app on its own subdomain (for example
+  `billing.portal.example`), which is no longer Multi-Zones.
+- **An app can clear a user's session on API calls.** API calls and file
+  requests pass through the portal unchanged (a plain rewrite), so an app could
+  send a `portal_session` cookie there; full page loads filter it out. Apps
+  can't sign a valid session (see the keys above), so the worst effect is
+  signing the user out.
+- **An app's redirect to another site passes through.** A full page whose app
+  answers with a redirect to an outside address sends the browser there.
+- **Sign-out and access changes take a while.** Signing out deletes the cookie
+  but doesn't revoke the token: a copied token works until it expires (up to
+  an hour). A changed grant or role takes up to a minute (the access cache).
+
+**Content-Security-Policy.** Every page the portal serves, its own and the
+team pages it forwards, carries `default-src 'self'; script-src 'self'
+'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;
+font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self';
+frame-ancestors 'none'; form-action 'self'` (`portal/lib/csp.js`). Only
+scripts from the portal's own address run; inline scripts are allowed because
+Next.js pages need them. An app may send a stricter policy of its own: the
+browser enforces both.
 
 If the portal grants an app but the app's own hook refuses, the user gets the
 app's 403, and its home page tile says "The app answered with an error (HTTP 403)".
@@ -476,8 +518,9 @@ Keep the two rules in step.
 3. Replace `appToken` in `portal/lib/session.js` with an Entra on-behalf-of
    token for each app's own audience (its client ID).
 4. Apps that opted in change the same function in their `lib/auth.js` and set
-   `AUDIENCE` to their client ID. Then remove `AUTH_TOKEN_SECRET`: no shared
-   secret is needed any more.
+   `AUDIENCE` to their client ID. Then remove `AUTH_TOKEN_SECRET`,
+   `APP_TOKEN_KEY` and `scripts/derive-app-key.mjs`: apps check Entra's public
+   keys and hold nothing that can sign.
 
 `proxy.js`, the access hooks, the menu and the home page don't change: they
 only see `{ sub, name, roles }`.
