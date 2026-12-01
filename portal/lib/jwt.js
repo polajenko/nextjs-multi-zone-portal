@@ -40,7 +40,9 @@ export function deriveKey(master, label) {
   return secretProblem(master) ? null : createHmac('sha256', master).update(label).digest('hex');
 }
 export const sessionKey = (master) => deriveKey(master, 'session');
-export const appKey = (master, appId) => deriveKey(master, `app-token:${appId}`);
+// Only for a registry-style id, so a missing id can never get a key of its own.
+export const appKey = (master, appId) =>
+  typeof appId === 'string' && /^[a-z0-9-]+$/.test(appId) ? deriveKey(master, `app-token:${appId}`) : null;
 
 // Signs claims as an HS256 JWT. Throws when the secret is unusable, so a
 // token is never signed with a weak or empty key.

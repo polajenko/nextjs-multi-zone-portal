@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { createHmac } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
@@ -34,4 +35,15 @@ test('run from the command line it prints the key', () => {
   const script = fileURLToPath(new URL('./derive-app-key.mjs', import.meta.url));
   const printed = execFileSync(process.execPath, [script, 'billing'], { env: { AUTH_TOKEN_SECRET: SECRET }, encoding: 'utf8' });
   assert.equal(printed.trim(), deriveAppKey('billing', SECRET).key);
+});
+
+test('the app keys in compose.yaml match the master secret there', () => {
+  const compose = readFileSync(new URL('../compose.yaml', import.meta.url), 'utf8');
+  const master = /AUTH_TOKEN_SECRET: (\S+)/.exec(compose)[1];
+  for (const id of ['billing', 'hr']) {
+    const block = compose.slice(compose.indexOf(`  ${id}:\n`));
+    assert.equal(/APP_TOKEN_KEY: (\S+)/.exec(block)[1], deriveAppKey(id, master).key, id);
+  }
+  // Support has no hook, so it gets no key.
+  assert.doesNotMatch(compose.slice(compose.indexOf('  support:\n')), /APP_TOKEN_KEY/);
 });

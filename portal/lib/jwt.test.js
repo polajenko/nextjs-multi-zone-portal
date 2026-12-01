@@ -126,6 +126,7 @@ test('derived keys are 64 hex characters, differ by purpose and app, and need a 
   const keys = new Set([sessionKey(SECRET), appKey(SECRET, 'billing'), appKey(SECRET, 'hr'), appKey('another-secret-that-is-also-32-chars-long', 'billing'), SECRET]);
   expect(keys.size).toBe(5);
   expect(appKey(SECRET, 'billing')).toBe(deriveKey(SECRET, 'app-token:billing'));
+  for (const id of [undefined, '', 'Billing', 'a:b']) expect(appKey(SECRET, id)).toBeNull();
   for (const bad of [undefined, '', 'x'.repeat(31)]) {
     expect(sessionKey(bad)).toBeNull();
     expect(appKey(bad, 'billing')).toBeNull();
