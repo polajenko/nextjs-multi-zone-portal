@@ -1,0 +1,15 @@
+:root { color-scheme: light dark; --accent: #2563eb; --line: #8884; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, sans-serif; line-height: 1.5; }
+main { max-width: 960px; margin: 0 auto; padding: 1.5rem 1rem; }
+.muted { opacity: .7; }
+.error { color: #dc2626; }
+.filters { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+.filters button { padding: .35rem .75rem; border: 1px solid var(--line); border-radius: 999px; background: none; color: inherit; cursor: pointer; }
+.filters button[aria-pressed='true'] { background: var(--accent); color: white; border-color: var(--accent); }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: .5rem; border-bottom: 1px solid var(--line); }
+.badge { padding: .1rem .5rem; border-radius: 999px; font-size: .85rem; border: 1px solid var(--line); }
+.priority-urgent { color: #dc2626; border-color: #dc2626; }
+.priority-high { color: #d97706; border-color: #d97706; }

@@ -1,0 +1,62 @@
+# Runs with `docker compose up --build` or `podman compose up --build`.
+# Kept to plain Compose features (no health-check conditions) so podman-compose
+# handles it too. The apps retry Mongo themselves.
+name: portal-demo
+
+services:
+  mongo:
+    image: docker.io/library/mongo:8.0
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    # No published port: only the team apps talk to Mongo, over the compose network.
+
+  portal:
+    build: ./portal
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      # The app registry, read on every request. Edit portal/config/apps.json to add,
+      # move or rename a team app; no rebuild or restart needed. The folder (not the
+      # file) is mounted so editors that replace the file still work. `z` lets
+      # Podman on SELinux hosts read it; Docker accepts it too.
+      - ./portal/config:/app/config:ro,z
+    # No depends_on: the portal starts without any team app. A missing app only
+    # shows as an unavailable tile and page.
+
+  billing:
+    build: ./apps/billing
+    restart: unless-stopped
+    environment:
+      MONGO_URL: mongodb://mongo:27017
+      MONGO_DB: billing # each team has its own database in the shared Mongo
+    ports:
+      - "3001:3000" # direct access, for debugging one team app on its own
+    depends_on:
+      - mongo
+
+  hr:
+    build: ./apps/hr
+    restart: unless-stopped
+    environment:
+      MONGO_URL: mongodb://mongo:27017
+      MONGO_DB: hr # each team has its own database in the shared Mongo
+    ports:
+      - "3002:3000"
+    depends_on:
+      - mongo
+
+  support:
+    build: ./apps/support
+    restart: unless-stopped
+    environment:
+      MONGO_URL: mongodb://mongo:27017
+      MONGO_DB: support # each team has its own database in the shared Mongo
+    ports:
+      - "3003:3000"
+    depends_on:
+      - mongo
+
+volumes:
+  mongo-data:

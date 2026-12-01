@@ -1,0 +1,267 @@
+# Portal demo: micro-frontends with Next.js
+
+A company portal that is a front door to apps built by separate teams. Each
+team builds, tests and deploys its own app on its own schedule. The portal is
+never rebuilt when a team ships, or when a new team app is added.
+
+Two rules shape everything here:
+
+- **Team apps know nothing about the portal.** No portal imports, no portal
+  URLs, no portal APIs. Open a team app on its own port and it works on its own.
+- **The portal knows almost nothing about team apps.** For each app it knows four
+  things from a JSON file (name, path, internal address, id), plus a shared
+  widget format.
+
+Five containers:
+
+| Container | What it is | Port on this machine |
+|---|---|---|
+| `portal` | Host app. Routes each path to the right team app, adds the portal menu, draws the home page tiles. | 3000 |
+| `billing` | Billing team app, served under `/billing` | 3001 (direct, no portal) |
+| `hr` | HR team app, served under `/hr` | 3002 (direct) |
+| `support` | Support team app, served under `/support` | 3003 (direct) |
+| `mongo` | One shared MongoDB server. Each team has its own database in it. | not published |
+
+## Run it
+
+```bash
+docker compose up --build -d      # or: podman compose up --build -d
+open http://localhost:3000
+```
+
+Stop with `docker compose down`. Add `-v` to also delete the Mongo data. Each
+app writes its sample data the first time it reads its collection.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    user([Browser])
+
+    subgraph portalc[portal container]
+        proxy[proxy.js<br/>routes by path,<br/>adds menu script]
+        home[Home page<br/>draws tiles]
+        bar["/portal-bar.js<br/>/api/nav"]
+        reg[(config/apps.json<br/>app registry)]
+    end
+
+    subgraph billingc[billing container]
+        bui[Client-side UI]
+        bapi["/billing/api/*"]
+    end
+    subgraph hrc[hr container]
+        hui[Client-side UI]
+        hapi["/hr/api/*"]
+    end
+    subgraph supportc[support container]
+        sui[Client-side UI]
+        sapi["/support/api/*"]
+    end
+
+    subgraph mongoc[mongo container]
+        bdb[(billing db)]
+        hdb[(hr db)]
+        sdb[(support db)]
+    end
+
+    user -->|everything goes to :3000| proxy
+    proxy -.reads.-> reg
+    home -.reads.-> reg
+    proxy -->|"/billing/*"| billingc
+    proxy -->|"/hr/*"| hrc
+    proxy -->|"/support/*"| supportc
+    home -->|"GET /api/widget (JSON)"| bapi & hapi & sapi
+    bapi --> bdb
+    hapi --> hdb
+    sapi --> sdb
+```
+
+### The four ideas
+
+1. **One front door, many apps (Next.js Multi-Zones).** The browser only talks
+   to the portal on port 3000. `portal/proxy.js` reads the registry on every
+   request, finds which app owns the path, and forwards the request to that
+   app's container. Each team app sets its own `basePath` (for example
+   `/billing`), so its pages, API calls and JavaScript files all live under
+   its own path.
+2. **Server-side data, client-side UI.** Each team app has server-side API
+   routes (`app/api/.../route.js`) that read its Mongo database. Its page is a
+   client component (`'use client'`) that runs in the browser and calls those
+   routes with `fetch`. The browser never talks to Mongo.
+3. **The portal adds its own menu; team apps don't.** When the proxy forwards a
+   full page load, it adds one tag to the HTML on the way through:
+   `<script src="/portal-bar.js" defer>`. That portal-owned script draws the
+   menu at the top of the page inside a Shadow DOM (a sealed-off part of the
+   page), so the portal's styles and the app's styles can't affect each other.
+   The portal home page loads the same script, so the menu exists in exactly
+   one place.
+4. **Widgets are data, not code.** Each team app offers
+   `GET /<path>/api/widget`, which returns JSON in a published format. The
+   portal fetches all of them in parallel and draws them itself. Teams control
+   the content and the portal controls the look. No team code runs inside the
+   portal.
+
+### Opening the home page
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant P as portal
+    participant T as team app (x3, in parallel)
+    participant M as mongo
+
+    B->>P: GET /
+    P->>P: read config/apps.json
+    P-->>B: page shell, one "Loading…" tile per app
+    par for each team app
+        P->>T: GET /billing/api/widget
+        T->>M: find invoices (billing db)
+        M-->>T: documents
+        T-->>P: widget JSON
+        P->>P: check the JSON against the widget format
+        P-->>B: stream that tile in
+    end
+    B->>P: GET /portal-bar.js, then /api/nav
+    P-->>B: menu script and menu links
+```
+
+### Opening a team app
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant P as portal (proxy.js)
+    participant T as billing app
+    participant M as mongo
+
+    B->>P: GET /billing (full page)
+    P->>T: forwarded
+    T-->>P: HTML
+    P-->>B: same HTML + one <script src="/portal-bar.js">
+    B->>P: GET /billing/_next/... (JS files)
+    P->>T: forwarded unchanged
+    B->>P: GET /billing/api/invoices
+    P->>T: forwarded unchanged
+    T->>M: find invoices
+    T-->>B: JSON, drawn in the browser
+```
+
+## When a team app fails
+
+A broken app never takes the portal down. Each failure stays inside that app's
+own tile or page:
+
+| What goes wrong | What the user sees |
+|---|---|
+| App is down | Home page: that tile says "Couldn't load this tile". Its pages: a "not available right now" page that still has the portal menu (HTTP 502). Every other app works. |
+| App is slow | Home page: the tile gives up after 2 seconds, and the other tiles don't wait for it. Its pages: give up after 10 seconds (HTTP 504). |
+| App sends bad widget data | That tile explains the problem. The portal checks the data strictly before drawing, so bad data can't break the page. |
+| App breaks halfway through a reply | The "not available" page. |
+| Registry file has a typo | The portal keeps using the last good version and logs the problem. |
+
+The portal container doesn't even wait for team apps to start. It has no
+`depends_on` for them.
+
+## The app registry
+
+`portal/config/apps.json`:
+
+```json
+[
+  { "id": "billing", "name": "Billing", "path": "/billing", "origin": "http://billing:3000" }
+]
+```
+
+- `path` is where the app lives in the portal. It must match the app's `basePath`.
+- `origin` is where the portal's server reaches the app on the container network.
+
+The portal reads this file **while it runs**. Compose mounts the folder into the
+container, so edits take effect on the next request, with no rebuild and no
+restart. On a Mac, Docker Desktop's file sharing can delay that by a second or
+two. Check problems with `docker compose logs portal`.
+
+## The widget format (version 1)
+
+```json
+{
+  "version": 1,
+  "title": "Billing",
+  "kind": "metric-list",
+  "link": "/billing",
+  "items": [{ "label": "Unpaid invoices", "value": 2, "href": "/billing?status=unpaid" }],
+  "empty": "Shown when items is empty (optional)"
+}
+```
+
+- `kind` is `metric-list` (label and value rows) or `list` (a list of links).
+  Support uses `list`.
+- `value` is text or a number. `href`, `link` and `empty` are text. At most 50 items.
+
+This format is the only contract between the portal and a team app. A new kind
+is added once, in `portal/app/Tile.js` and `portal/lib/widgets.js`, and then
+every team can use it.
+
+## Adding a fourth team app
+
+1. Copy `apps/billing` to `apps/<name>`. Set `basePath` in `next.config.mjs` and
+   `BASE_PATH` in `lib/base.js` to `/<name>`.
+2. Add a service for it in `compose.yaml` and start it:
+   `docker compose up --build -d <name>`.
+3. Add an entry to `portal/config/apps.json`.
+
+The menu, routing and home page tile appear on the next request. The portal is
+not rebuilt.
+
+## Releasing one team app
+
+```bash
+docker compose up --build -d billing
+```
+
+Only billing is rebuilt and restarted. The portal and the other apps keep running.
+
+## Podman
+
+Works without changes:
+
+- images use full names (`docker.io/library/...`)
+- the Dockerfiles use no BuildKit-only features
+- containers run as the non-root `node` user, so rootless Podman works
+- the registry mount has the `z` option, so SELinux hosts allow the read
+- compose uses no `depends_on` health conditions. The apps retry Mongo on the
+  next request instead.
+
+## Tests
+
+Every app uses [Vitest](https://vitest.dev) with React Testing Library, and fails
+its test run if coverage of `app/`, `lib/` (and the portal's `proxy.js`) drops
+below 90% for lines, branches, functions or statements. Mongo and other apps
+are replaced with small fakes, so the tests need no running containers.
+
+```bash
+cd portal && npm ci && npm test        # same in apps/billing, apps/hr, apps/support
+```
+
+Current results: every app is at 100%.
+
+## Signing in with Microsoft Entra ID (not built yet)
+
+The portal is the natural place for sign-in, and the rules above still hold:
+
+1. The portal signs the user in with Entra ID (OpenID Connect, for example with
+   Auth.js or MSAL) and keeps a session cookie on its own domain.
+2. When the proxy forwards a request, it adds the user's access token as an
+   `Authorization: Bearer` header. When the portal fetches widgets, it does the same.
+3. Each team app checks that token against Entra's public keys (issuer,
+   audience, expiry) and decides what the user may see, for example from Entra
+   app roles. A team app trusts Entra, not the portal. Opened directly, it
+   simply asks for a token.
+4. The registry can gain a `roles` field so the portal hides tiles and menu
+   entries the user can't open.
+
+## What this demo leaves out
+
+- **Sign-in.** See the Entra ID section above.
+- **Duplicated helpers.** `lib/db.js` and `lib/http.js` are copied into each team
+  app on purpose: separate teams own separate code. A real setup could publish
+  them as a shared package.

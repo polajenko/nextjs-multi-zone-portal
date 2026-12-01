@@ -1,0 +1,55 @@
+// The widget contract. Team apps send data in this shape; the portal decides how it looks.
+//
+// {
+//   version: 1,
+//   title: string,
+//   kind: 'metric-list' | 'list',
+//   link: string,                          // where the tile's title points
+//   items: [{ label: string, value?: string | number, href?: string }],
+//   empty?: string                         // shown when items is empty
+// }
+export const WIDGET_VERSION = 1;
+export const WIDGET_KINDS = ['metric-list', 'list'];
+
+const isOptionalString = (v) => v === undefined || typeof v === 'string';
+
+// Returns a plain-words problem, or null when the widget is fine to draw.
+// Strict on purpose: anything that passes here cannot break the portal's
+// drawing code, so one team's bad data can never take the home page down.
+export function validateWidget(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return 'The app sent something that is not a widget.';
+  if (data.version !== WIDGET_VERSION) return `The app sent widget version ${data.version}; the portal understands version ${WIDGET_VERSION}.`;
+  if (!WIDGET_KINDS.includes(data.kind)) return `The portal cannot draw a widget of kind "${data.kind}".`;
+  if (typeof data.title !== 'string' || data.title === '') return 'The widget has no title.';
+  if (!isOptionalString(data.link) || !isOptionalString(data.empty)) return 'The widget link or empty message is not text.';
+  if (!Array.isArray(data.items)) return 'The widget has no items list.';
+  if (data.items.length > 50) return 'The widget has more than 50 items.';
+  for (const item of data.items) {
+    if (!item || typeof item !== 'object' || typeof item.label !== 'string') return 'A widget item has no label.';
+    if (!isOptionalString(item.href)) return 'A widget item link is not text.';
+    if (!(item.value === undefined || typeof item.value === 'string' || Number.isFinite(item.value))) {
+      return 'A widget item value is not text or a number.';
+    }
+  }
+  return null;
+}
+
+// Fetches one team's widget. Never throws: a slow, broken or offline app turns
+// into { ok: false, error } so only that tile shows a problem.
+export async function fetchWidget(url, { timeoutMs = 2000, fetchImpl = fetch } = {}) {
+  let res;
+  try {
+    res = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs), cache: 'no-store' });
+  } catch (err) {
+    return { ok: false, error: err?.name === 'TimeoutError' ? 'The app took too long to answer.' : 'The app could not be reached.' };
+  }
+  if (!res.ok) return { ok: false, error: `The app answered with an error (HTTP ${res.status}).` };
+  let data;
+  try {
+    data = await res.json();
+  } catch {
+    return { ok: false, error: 'The app sent something that is not JSON.' };
+  }
+  const problem = validateWidget(data);
+  return problem ? { ok: false, error: problem } : { ok: true, widget: data };
+}

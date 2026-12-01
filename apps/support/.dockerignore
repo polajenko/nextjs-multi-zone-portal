@@ -1,0 +1,7 @@
+node_modules
+.next
+coverage
+Dockerfile
+.dockerignore
+vitest.config.mjs
+**/*.test.js

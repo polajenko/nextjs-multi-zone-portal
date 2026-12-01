@@ -1,0 +1,5 @@
+[
+  { "id": "billing", "name": "Billing", "path": "/billing", "origin": "http://billing:3000" },
+  { "id": "hr", "name": "People", "path": "/hr", "origin": "http://hr:3000" },
+  { "id": "support", "name": "Support", "path": "/support", "origin": "http://support:3000" }
+]
