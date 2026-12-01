@@ -1,10 +1,10 @@
 import { expect, test, vi } from 'vitest';
-import { signToken } from './jwt.js';
-import { SESSION_COOKIE, crossSite, headersForApp, isHttps, readSession, safeNext, sessionCookie, withoutSessionCookie } from './session.js';
+import { signToken, verifyToken } from './jwt.js';
+import { APP_TOKEN_TTL_S, SESSION_COOKIE, appToken, crossSite, headersForApp, isHttps, readSession, safeNext, sessionCookie, withoutSessionCookie } from './session.js';
 
 const SECRET = 'a-test-secret-that-is-at-least-32-chars';
 const t = Math.floor(Date.now() / 1000);
-const token = signToken({ sub: 'bob', name: 'Bob', roles: ['billing'], iss: 'portal-dev-idp', aud: 'portal-apps', iat: t, exp: t + 3600 }, SECRET);
+const token = signToken({ sub: 'bob', name: 'Bob', roles: ['billing'], iss: 'portal-dev-idp', aud: 'portal-session', iat: t, exp: t + 3600 }, SECRET);
 
 test('readSession gives the user and token for a valid cookie, and null otherwise', () => {
   const env = { AUTH_TOKEN_SECRET: SECRET };
@@ -13,6 +13,28 @@ test('readSession gives the user and token for a valid cookie, and null otherwis
   expect(readSession('junk', { env })).toBeNull();
   expect(readSession(token, { env: {} })).toBeNull();
   expect(readSession(token, { env, now: (t + 7200) * 1000 })).toBeNull();
+});
+
+test('readSession refuses a token made for an app, so an app cannot replay it as the session', () => {
+  const env = { AUTH_TOKEN_SECRET: SECRET };
+  const forBilling = appToken({ sub: 'bob', name: 'Bob', roles: ['billing'] }, 'billing', { env });
+  expect(readSession(forBilling, { env })).toBeNull();
+});
+
+test('appToken makes a 5-minute token for one app only, with the user\'s id, name and roles', () => {
+  const env = { AUTH_TOKEN_SECRET: SECRET };
+  const now = t * 1000;
+  const token = appToken({ sub: 'bob', name: 'Bob', roles: ['billing'] }, 'billing', { env, now });
+  expect(verifyToken(token, SECRET, { audience: 'billing', now })).toEqual({ sub: 'bob', name: 'Bob', roles: ['billing'] });
+  expect(verifyToken(token, SECRET, { audience: 'hr', now })).toBeNull();
+  expect(verifyToken(token, SECRET, { audience: 'billing', now: now + (APP_TOKEN_TTL_S + 61) * 1000 })).toBeNull();
+  expect(APP_TOKEN_TTL_S).toBe(300);
+  vi.stubEnv('AUTH_TOKEN_SECRET', SECRET);
+  try {
+    expect(verifyToken(appToken({ sub: 'a', name: 'A', roles: [] }, 'hr'), SECRET, { audience: 'hr' })?.sub).toBe('a');
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 test('readSession reads the secret from the environment by default', () => {
@@ -36,9 +58,15 @@ test('isHttps sees https directly or behind a proxy', () => {
 });
 
 test('crossSite is true only for a request another site started', () => {
-  expect(crossSite(new Request('http://p/', { headers: { 'sec-fetch-site': 'cross-site' } }))).toBe(true);
-  expect(crossSite(new Request('http://p/', { headers: { 'sec-fetch-site': 'same-origin' } }))).toBe(false);
-  expect(crossSite(new Request('http://p/'))).toBe(false);
+  const r = (headers) => crossSite(new Request('http://p/', { headers: { host: 'localhost:3000', ...headers } }));
+  expect(r({ 'sec-fetch-site': 'cross-site' })).toBe(true);
+  expect(r({ 'sec-fetch-site': 'same-origin', origin: 'http://localhost:3000' })).toBe(false);
+  expect(r({})).toBe(false);
+  // Older browsers send no Sec-Fetch-Site, only an Origin.
+  expect(r({ origin: 'https://evil.com' })).toBe(true);
+  expect(r({ origin: 'http://localhost:3001' })).toBe(true);
+  expect(r({ origin: 'null' })).toBe(true);
+  expect(r({ origin: 'http://localhost:3000' })).toBe(false);
 });
 
 test('safeNext keeps a deep link on the portal exactly, with its query and #fragment', () => {

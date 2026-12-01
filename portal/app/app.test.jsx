@@ -12,7 +12,7 @@ const { loadApps } = await import('../lib/registry.js');
 const { fetchWidget } = await import('../lib/widgets.js');
 const { accessFor } = await import('../lib/access.js');
 const { cookies } = await import('next/headers');
-const { signToken } = await import('../lib/jwt.js');
+const { signToken, verifyToken } = await import('../lib/jwt.js');
 const { default: Home, WidgetTile, dynamic } = await import('./page.jsx');
 const { default: Tile } = await import('./Tile.jsx');
 const { default: RootLayout, metadata } = await import('./layout.jsx');
@@ -23,7 +23,7 @@ const billing = { id: 'billing', name: 'Billing', path: '/billing', origin: 'htt
 const hr = { id: 'hr', name: 'People', path: '/hr', origin: 'http://hr:3000' };
 const SECRET = 'a-test-secret-that-is-at-least-32-chars';
 const t = Math.floor(Date.now() / 1000);
-const TOKEN = signToken({ sub: 'bob', name: 'Bob', roles: ['billing'], iss: 'portal-dev-idp', aud: 'portal-apps', iat: t, exp: t + 3600 }, SECRET);
+const TOKEN = signToken({ sub: 'bob', name: 'Bob', roles: ['billing'], iss: 'portal-dev-idp', aud: 'portal-session', iat: t, exp: t + 3600 }, SECRET);
 
 const withCookie = (value) => cookies.mockResolvedValue({ get: (name) => (name === 'portal_session' && value ? { value } : undefined) });
 
@@ -49,7 +49,7 @@ test('Home draws one tile slot per app the user may open, each in its own Suspen
   const tiles = tilesOf(tree);
   expect(tiles).toHaveLength(1);
   expect(tiles.every((x) => x.type === Suspense)).toBe(true);
-  expect(tiles[0].props.children.props).toEqual({ app: billing, token: TOKEN });
+  expect(tiles[0].props.children.props).toEqual({ app: billing, user: { sub: 'bob', name: 'Bob', roles: ['billing'] } });
   render(tiles[0].props.fallback);
   expect(screen.getByText('Loading…')).toBeTruthy();
   expect(dynamic).toBe('force-dynamic');
@@ -81,10 +81,16 @@ test('Home when the access check is down shows no apps and says to try again', a
   expect(document.querySelector('.tile')).toBeNull();
 });
 
-test('WidgetTile fetches the app widget from its internal address as the signed-in user', async () => {
+test('WidgetTile fetches the app widget from its internal address with a token for that app', async () => {
   fetchWidget.mockResolvedValue({ ok: false, error: 'x' });
-  const el = await WidgetTile({ app: billing, token: 'tok' });
-  expect(fetchWidget).toHaveBeenCalledWith('http://billing:3000/billing/api/widget', { headers: { authorization: 'Bearer tok' } });
+  const user = { sub: 'bob', name: 'Bob', roles: ['billing'] };
+  const el = await WidgetTile({ app: billing, user });
+  const [url, { headers }] = fetchWidget.mock.calls[0];
+  expect(url).toBe('http://billing:3000/billing/api/widget');
+  const token = headers.authorization.replace(/^Bearer /, '');
+  expect(token).not.toBe(TOKEN);
+  expect(verifyToken(token, SECRET, { audience: 'billing' })).toEqual(user);
+  expect(verifyToken(token, SECRET, { audience: 'portal-session' })).toBeNull();
   expect(el.type).toBe(Tile);
   expect(el.props.result).toEqual({ ok: false, error: 'x' });
 });

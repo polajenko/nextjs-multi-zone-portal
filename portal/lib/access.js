@@ -16,9 +16,9 @@ export function resetAccessForTests() {
   cache.clear();
 }
 
-// The same user with the same roles and the same registry gets the same answer.
+// The same user (id, name and roles) and the same registry get the same answer.
 function cacheKey(user, apps) {
-  return JSON.stringify([user.sub, user.roles, apps.map((a) => [a.id, a.roles ?? null])]);
+  return JSON.stringify([user.sub, user.name, user.roles, apps.map((a) => [a.id, a.roles ?? null])]);
 }
 
 async function check(user, apps, { policy, db, log }) {

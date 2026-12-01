@@ -1,7 +1,7 @@
 import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server';
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { signToken } from './lib/jwt.js';
+import { signToken, verifyToken } from './lib/jwt.js';
 
 vi.mock('./lib/registry.js', async (importOriginal) => ({ ...(await importOriginal()), loadApps: vi.fn() }));
 vi.mock('./lib/forward.js', async (importOriginal) => ({ ...(await importOriginal()), forwardPage: vi.fn() }));
@@ -20,7 +20,7 @@ const hr = { id: 'hr', name: 'People', path: '/hr', origin: 'http://hr:3000', ro
 
 function tokenFor(sub, roles, { secret = SECRET, exp } = {}) {
   const t = Math.floor(Date.now() / 1000);
-  return signToken({ sub, name: sub, roles, iss: 'portal-dev-idp', aud: 'portal-apps', iat: t, exp: exp ?? t + 3600 }, secret);
+  return signToken({ sub, name: sub, roles, iss: 'portal-dev-idp', aud: 'portal-session', iat: t, exp: exp ?? t + 3600 }, secret);
 }
 const BOB = tokenFor('bob', ['billing']);
 
@@ -38,6 +38,8 @@ const req = (path, headers = {}, init = {}) => new NextRequest(`http://localhost
 const page = { accept: 'text/html' };
 const json = { accept: 'application/json' };
 const signedIn = (token = BOB, extra = {}) => ({ cookie: `theme=dark; portal_session=${token}`, ...extra });
+// The user in a Bearer header, if it is a valid token for that app.
+const bearerUser = (header, app) => verifyToken(header?.replace(/^Bearer /, ''), SECRET, { audience: app });
 
 test('a path that belongs to no app is left to the portal, signed in or not', async () => {
   expect((await proxy(req('/somewhere'))).headers.get('x-middleware-next')).toBe('1');
@@ -79,10 +81,15 @@ test('a session is refused when the portal has no usable secret', async () => {
   expect((await proxy(req('/billing/api/invoices', signedIn(BOB, json)))).status).toBe(401);
 });
 
-test('allowed API calls are rewritten with the token as Bearer and without the session cookie', async () => {
+test('allowed API calls are rewritten with a token for that app as Bearer and without the session cookie', async () => {
   const res = await proxy(req('/billing/api/invoices?x=1', signedIn(BOB, { ...json, authorization: 'Bearer forged' })));
   expect(res.headers.get('x-middleware-rewrite')).toBe('http://billing:3000/billing/api/invoices?x=1');
-  expect(res.headers.get('x-middleware-request-authorization')).toBe(`Bearer ${BOB}`);
+  const bearer = res.headers.get('x-middleware-request-authorization');
+  expect(bearerUser(bearer, 'billing')).toEqual({ sub: 'bob', name: 'bob', roles: ['billing'] });
+  // Not the session token, and useless as a session or for another app.
+  expect(bearer).not.toContain(BOB);
+  expect(bearerUser(bearer, 'hr')).toBeNull();
+  expect((await proxy(req('/billing/api/invoices', { ...json, cookie: `portal_session=${bearer.slice(7)}` }))).status).toBe(401);
   expect(res.headers.get('x-middleware-request-cookie')).toBe('theme=dark');
   expect(accessFor.mock.calls[0][0]).toEqual({ sub: 'bob', name: 'bob', roles: ['billing'] });
   expect(accessFor.mock.calls[0][1]).toEqual([billing, hr]);
@@ -91,7 +98,7 @@ test('allowed API calls are rewritten with the token as Bearer and without the s
 test('with only the session cookie, the app gets no cookie header at all', async () => {
   const res = await proxy(req('/billing/api/invoices', { ...json, cookie: `portal_session=${BOB}` }));
   expect(res.headers.get('x-middleware-override-headers').split(',')).not.toContain('cookie');
-  expect(res.headers.get('x-middleware-request-authorization')).toBe(`Bearer ${BOB}`);
+  expect(bearerUser(res.headers.get('x-middleware-request-authorization'), 'billing')?.sub).toBe('bob');
 });
 
 test('an allowed page load goes through forwardPage with the app headers', async () => {
@@ -99,7 +106,7 @@ test('an allowed page load goes through forwardPage with the app headers', async
   expect(await proxy(req('/billing?status=paid', signedIn(BOB, page)))).toBe('forwarded');
   const [, target, { requestHeaders }] = forwardPage.mock.calls[0];
   expect(target.href).toBe('http://billing:3000/billing?status=paid');
-  expect(requestHeaders.get('authorization')).toBe(`Bearer ${BOB}`);
+  expect(bearerUser(requestHeaders.get('authorization'), 'billing')?.sub).toBe('bob');
   expect(requestHeaders.get('cookie')).toBe('theme=dark');
 });
 

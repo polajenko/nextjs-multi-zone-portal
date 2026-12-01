@@ -2,8 +2,15 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 // Signed user tokens in JWT format (HS256, a shared secret). The portal signs
 // them; team apps check them with their own copy of the checking code.
+//
+// Two kinds, told apart by the audience (`aud`):
+//   - the session token in the portal's cookie: aud "portal-session", 1 hour.
+//     Only the portal accepts it.
+//   - a token for one app: aud is that app's id (e.g. "billing"), 5 minutes.
+//     The portal makes one for each request it forwards, so an app never
+//     holds a token that works as the session or for another app.
 export const ISSUER = 'portal-dev-idp';
-export const AUDIENCE = 'portal-apps';
+export const SESSION_AUDIENCE = 'portal-session';
 export const MIN_SECRET_LENGTH = 32;
 const CLOCK_SKEW_S = 60; // how far clocks may disagree between containers
 const MAX_TOKEN_LENGTH = 8192;
@@ -38,12 +45,13 @@ function decodeJson(part) {
   }
 }
 
-const audienceOk = (aud) => aud === AUDIENCE || (Array.isArray(aud) && aud.includes(AUDIENCE));
+const audienceOk = (aud, audience) => typeof audience === 'string' && audience !== '' && (aud === audience || (Array.isArray(aud) && aud.includes(audience)));
 
-// Returns { sub, name, roles } for a valid token, or null for anything else:
-// a bad signature, another algorithm (including "none"), a missing or past
-// expiry, the wrong issuer or audience, or malformed input. Never throws.
-export function verifyToken(token, secret, { now = Date.now() } = {}) {
+// Returns { sub, name, roles } for a valid token meant for `audience`, or null
+// for anything else: a bad signature, another algorithm (including "none"), a
+// missing or past expiry, the wrong issuer or audience, or malformed input.
+// Never throws.
+export function verifyToken(token, secret, { audience, now = Date.now() } = {}) {
   if (secretProblem(secret) || typeof token !== 'string' || token.length > MAX_TOKEN_LENGTH) return null;
   const parts = token.split('.');
   if (parts.length !== 3 || !parts.every((p) => PART.test(p))) return null;
@@ -61,7 +69,7 @@ export function verifyToken(token, secret, { now = Date.now() } = {}) {
   if (!Number.isFinite(claims.exp) || nowS > claims.exp + CLOCK_SKEW_S) return null;
   if (claims.nbf !== undefined && !(Number.isFinite(claims.nbf) && nowS + CLOCK_SKEW_S >= claims.nbf)) return null;
   if (claims.iat !== undefined && !(Number.isFinite(claims.iat) && claims.iat <= nowS + CLOCK_SKEW_S)) return null;
-  if (claims.iss !== ISSUER || !audienceOk(claims.aud)) return null;
+  if (claims.iss !== ISSUER || !audienceOk(claims.aud, audience)) return null;
   if (typeof claims.sub !== 'string' || claims.sub === '') return null;
   const roles = claims.roles ?? [];
   if (!Array.isArray(roles) || !roles.every((r) => typeof r === 'string')) return null;

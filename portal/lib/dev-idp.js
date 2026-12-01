@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { AUDIENCE, ISSUER, secretProblem, signToken } from './jwt.js';
+import { ISSUER, SESSION_AUDIENCE, secretProblem, signToken } from './jwt.js';
 
 // DEVELOPMENT STAND-IN for a real identity provider (Microsoft Entra ID later).
 // It lists made-up users from config/demo-users.json and signs a token for the
@@ -32,7 +32,7 @@ export function listDemoUsers({ file = demoUsersFile(), fsImpl = fs, log = conso
   return [];
 }
 
-// Signs a one-hour token for a demo user. Returns { token } or { status, error }.
+// Signs a one-hour session token for a demo user. Returns { token } or { status, error }.
 // Refuses (fails closed) when the secret is missing or too short.
 export function issueToken(userId, { env = process.env, now = Date.now(), users = listDemoUsers() } = {}) {
   const problem = secretProblem(env.AUTH_TOKEN_SECRET);
@@ -40,6 +40,6 @@ export function issueToken(userId, { env = process.env, now = Date.now(), users 
   const user = users.find((u) => u.id === userId);
   if (!user) return { status: 400, error: 'Unknown demo user.' };
   const iat = Math.floor(now / 1000);
-  const claims = { sub: user.id, name: user.name, roles: user.roles, iss: ISSUER, aud: AUDIENCE, iat, exp: iat + TOKEN_TTL_S };
+  const claims = { sub: user.id, name: user.name, roles: user.roles, iss: ISSUER, aud: SESSION_AUDIENCE, iat, exp: iat + TOKEN_TTL_S };
   return { token: signToken(claims, env.AUTH_TOKEN_SECRET) };
 }

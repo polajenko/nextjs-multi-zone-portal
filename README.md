@@ -313,9 +313,10 @@ bob: billing, carol: hr, dave: no roles). It says clearly that it is a
 development stand-in: there is no password. Choosing a user posts to
 `/api/sign-in`, which:
 
-- signs a token in JWT format: HS256 with `AUTH_TOKEN_SECRET`, claims `sub`,
-  `name`, `roles`, `iss` "portal-dev-idp", `aud` "portal-apps", `iat`, `exp`
-  (one hour). With no secret, or one shorter than 32 characters, it refuses.
+- signs a session token in JWT format: HS256 with `AUTH_TOKEN_SECRET`, claims
+  `sub`, `name`, `roles`, `iss` "portal-dev-idp", `aud` "portal-session",
+  `iat`, `exp` (one hour). With no secret, or one shorter than 32 characters,
+  it refuses.
 - stores it in the `portal_session` cookie: HttpOnly, SameSite=Lax, Path=/,
   Secure over https.
 - sends you back where you were going, including the query and the
@@ -323,9 +324,18 @@ development stand-in: there is no password. Choosing a user posts to
   sign-in page adds it to the form. The target must be a path on the portal;
   anything else (`//evil.com`, `https://…`, `/\evil.com`) goes to `/`.
 
-A sign-in or sign-out form posted from another site is refused. The header
-shows "Sign in" or "Sign out (name)". `compose.yaml` sets the same dev-only
-secret for the portal and every app.
+A sign-in or sign-out form posted from another site is refused (by
+`Sec-Fetch-Site`, or by an `Origin` that isn't the portal). The header shows
+"Sign in" or "Sign out (name)". Signing out deletes the cookie; it does not
+revoke the token, which stays valid until it expires. `compose.yaml` sets the
+same dev-only secret for the portal and every app.
+
+**Team apps never get the session token.** For each request it forwards (and
+each widget it fetches), the portal makes a separate token for that app only:
+same user, `aud` set to the app's id from `apps.json` (for example "billing"),
+valid for 5 minutes. Only the portal accepts `aud` "portal-session", and an app
+with a hook accepts only its own id, so a token an app receives can't be used
+as the portal session or against another app.
 
 Every token check (the portal's and each app's copy) refuses: a wrong
 signature (compared in constant time), any algorithm but HS256 (including
@@ -355,7 +365,7 @@ sequenceDiagram
     else app not allowed
         P-->>B: 403 (a "no access" page with the portal menu, or JSON)
     else allowed
-        P->>T: forwarded: portal_session removed, Authorization: Bearer <token>
+        P->>T: forwarded: portal_session removed, Authorization: Bearer <5-min token for this app>
         opt the app has its own hook (proxy.js)
             T->>T: check the token, then access.js authorize(user, request)
         end
@@ -417,10 +427,10 @@ The portal sends `Authorization: Bearer <token>` to every app anyway, so a team
 can add its own check at any time without a portal change:
 
 1. Copy `lib/auth.js`, `proxy.js` and `access.js` from `apps/billing` (and their
-   tests). `lib/auth.js` checks the token; it trusts the token issuer and
-   secret, not the portal. `proxy.js` (Next.js 16's name for middleware) runs it
-   on every request under the app's `basePath`, including direct loads on its
-   own port.
+   tests), and set `AUDIENCE` in `lib/auth.js` to your app's id. `lib/auth.js`
+   checks the token; it trusts the token issuer and secret, not the portal.
+   `proxy.js` (Next.js 16's name for middleware) runs it on every request under
+   the app's `basePath`, including direct loads on its own port.
 2. Pass `AUTH_TOKEN_SECRET` to the app in `compose.yaml`.
 3. Write your rule in `access.js`:
 
@@ -436,6 +446,14 @@ that throws gives 503. Built files under `/_next/static` stay public. The
 examples: billing allows `billing` or `admin`; hr allows `hr` or `admin`, and
 only `admin` for `/hr/api/admin`. Support has no hook. Nothing in CI requires one.
 
+**Known limits of this demo.** Every app that checks tokens holds the shared
+HS256 secret, so a team with the secret could sign any token, session tokens
+included. Entra ID removes that: apps check public keys and can't sign. Also,
+an app's answers to API calls and file requests pass through the portal
+unchanged (a plain rewrite), so an app could set a `portal_session` cookie
+there; full page loads filter it out. Both stay within "teams are trusted
+not to attack the portal" and should be closed before real use.
+
 If the portal grants an app but the app's own hook refuses, the user gets the
 app's 403, and its home page tile says "The app answered with an error (HTTP 403)".
 Keep the two rules in step.
@@ -446,10 +464,13 @@ Keep the two rules in step.
    Connect sign-in (for example Auth.js or MSAL). Put the user's Entra access
    token for the apps in the `portal_session` cookie (or a server-side session).
 2. Change `verifyToken` in `portal/lib/jwt.js` to check Entra's RS256
-   signature against its published keys, with Entra's issuer and your app's
+   signature against its published keys, with Entra's issuer and the portal's
    audience. Read roles from the token's `roles` claim (Entra app roles).
-3. Apps that opted in change the same function in their `lib/auth.js`. Then
-   remove `AUTH_TOKEN_SECRET`: no shared secret is needed any more.
+3. Replace `appToken` in `portal/lib/session.js` with an Entra on-behalf-of
+   token for each app's own audience (its client ID).
+4. Apps that opted in change the same function in their `lib/auth.js` and set
+   `AUDIENCE` to their client ID. Then remove `AUTH_TOKEN_SECRET`: no shared
+   secret is needed any more.
 
 `proxy.js`, the access hooks, the menu and the home page don't change: they
 only see `{ sub, name, roles }`.

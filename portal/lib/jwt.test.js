@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { expect, test } from 'vitest';
-import { AUDIENCE, ISSUER, secretProblem, signToken, verifyToken } from './jwt.js';
+import { ISSUER, SESSION_AUDIENCE as AUDIENCE, secretProblem, signToken, verifyToken } from './jwt.js';
 
 const SECRET = 'a-test-secret-that-is-at-least-32-chars';
 const NOW = Date.UTC(2026, 11, 1, 12, 0, 0);
@@ -12,7 +12,7 @@ function sign(claims, { header = { alg: 'HS256', typ: 'JWT' }, secret = SECRET }
   return `${data}.${createHmac('sha256', secret).update(data).digest('base64url')}`;
 }
 const good = (extra = {}) => ({ sub: 'bob', name: 'Bob', roles: ['billing'], iss: ISSUER, aud: AUDIENCE, iat: nowS, exp: nowS + 3600, ...extra });
-const verify = (token, opts = {}) => verifyToken(token, opts.secret ?? SECRET, { now: opts.now ?? NOW });
+const verify = (token, opts = {}) => verifyToken(token, opts.secret ?? SECRET, { audience: AUDIENCE, now: opts.now ?? NOW });
 
 test('a valid token gives the user', () => {
   expect(verify(sign(good()))).toEqual({ sub: 'bob', name: 'Bob', roles: ['billing'] });
@@ -93,6 +93,15 @@ test('a missing or short secret refuses every token (fails closed)', () => {
   expect(verifyToken(sign(good()), undefined, { now: NOW })).toBeNull();
 });
 
+test('a token is accepted only for the audience the caller asks for, and never without one', () => {
+  const forBilling = sign(good({ aud: 'billing' }));
+  expect(verifyToken(forBilling, SECRET, { audience: 'billing', now: NOW })?.sub).toBe('bob');
+  expect(verifyToken(forBilling, SECRET, { audience: 'hr', now: NOW })).toBeNull();
+  expect(verify(forBilling)).toBeNull(); // an app token is not a session
+  expect(verifyToken(sign(good()), SECRET, { now: NOW })).toBeNull();
+  expect(verifyToken(sign(good({ aud: '' })), SECRET, { audience: '', now: NOW })).toBeNull();
+});
+
 test('signToken makes a token that verifyToken accepts, and the apps\' copy would too', () => {
   const token = signToken(good(), SECRET);
   expect(token).toBe(sign(good()));
@@ -107,6 +116,6 @@ test('signToken refuses to sign with a missing, empty or short secret', () => {
 
 test('verifyToken uses the real clock by default', () => {
   const t = Math.floor(Date.now() / 1000);
-  expect(verifyToken(sign(good({ iat: t, exp: t + 60 })), SECRET)?.sub).toBe('bob');
-  expect(verifyToken(sign(good({ iat: t - 7200, exp: t - 3600 })), SECRET)).toBeNull();
+  expect(verifyToken(sign(good({ iat: t, exp: t + 60 })), SECRET, { audience: AUDIENCE })?.sub).toBe('bob');
+  expect(verifyToken(sign(good({ iat: t - 7200, exp: t - 3600 })), SECRET, { audience: AUDIENCE })).toBeNull();
 });

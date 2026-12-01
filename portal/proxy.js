@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { accessFor } from './lib/access.js';
 import { forwardPage, portalPage, wantsFullPage } from './lib/forward.js';
 import { loadApps, matchApp } from './lib/registry.js';
-import { SESSION_COOKIE, headersForApp, readSession } from './lib/session.js';
+import { SESSION_COOKIE, appToken, headersForApp, readSession } from './lib/session.js';
 
 // Multi-Zones, decided per request. The browser only talks to the portal; this
 // sends each app's path to that app's container. Because it reads the registry
@@ -12,8 +12,8 @@ import { SESSION_COOKIE, headersForApp, readSession } from './lib/session.js';
 //   not signed in        -> page loads go to /sign-in, anything else gets 401
 //   access check failed  -> 503 "try again" (never let through)
 //   app not allowed      -> 403
-//   allowed              -> forwarded, with the token as "Authorization: Bearer"
-//                           and without the portal's session cookie
+//   allowed              -> forwarded without the portal's session cookie, with a
+//                           5-minute token for this app only as "Authorization: Bearer"
 //
 // Full page loads go through forwardPage, which adds the portal menu script.
 // Everything else (API calls, JS files, client-side navigation) is a plain rewrite.
@@ -41,7 +41,7 @@ export async function proxy(request) {
   }
 
   const target = new URL(`${pathname}${search}`, app.origin);
-  const requestHeaders = headersForApp(request.headers, session.token);
+  const requestHeaders = headersForApp(request.headers, appToken(session.user, app.id));
   if (page) return forwardPage(request, target, { requestHeaders });
   return NextResponse.rewrite(target, { request: { headers: requestHeaders } });
 }

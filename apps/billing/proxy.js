@@ -13,7 +13,8 @@ import { userFromRequest } from './lib/auth.js';
 // portal, which checks access itself. This adds a second, app-owned check.
 export async function proxy(request) {
   if (request.nextUrl.pathname.startsWith('/_next/static/')) return NextResponse.next();
-  const page = request.method === 'GET' && (request.headers.get('accept') ?? '').includes('text/html');
+  // Next.js client-side navigation (an rsc header) asks for data, not a page.
+  const page = request.method === 'GET' && (request.headers.get('accept') ?? '').includes('text/html') && !request.headers.has('rsc');
 
   const user = userFromRequest(request);
   if (!user) return refuse(page, 401, 'Sign in through the portal to use this app.');

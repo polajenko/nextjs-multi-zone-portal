@@ -27,7 +27,7 @@ test('signing in sets the session cookie and goes to the deep link, query and #f
     expect(res.headers.get('cache-control')).toBe('no-store');
     const cookie = res.headers.get('set-cookie');
     expect(cookie).toMatch(/; Path=\/; HttpOnly; SameSite=Lax; Max-Age=3600$/);
-    expect(verifyToken(tokenIn(res), SECRET)).toEqual({ sub: 'bob', name: 'Bob', roles: ['billing'] });
+    expect(verifyToken(tokenIn(res), SECRET, { audience: 'portal-session' })).toEqual({ sub: 'bob', name: 'Bob', roles: ['billing'] });
   }
 });
 
@@ -61,10 +61,14 @@ test('sign-in refuses with a clear 503 when the secret is missing or short', asy
   }
 });
 
-test('a sign-in form posted from another site is refused', async () => {
-  const res = await signIn(post({ user: 'alice', next: '/' }, { 'sec-fetch-site': 'cross-site' }));
-  expect(res.status).toBe(403);
-  expect(res.headers.has('set-cookie')).toBe(false);
+test('a sign-in form posted from another site is refused, also from browsers without Sec-Fetch-Site', async () => {
+  for (const headers of [{ 'sec-fetch-site': 'cross-site' }, { origin: 'https://evil.com', host: 'localhost:3000' }, { origin: 'null', host: 'localhost:3000' }]) {
+    const res = await signIn(post({ user: 'alice', next: '/' }, headers));
+    expect(res.status).toBe(403);
+    expect(res.headers.has('set-cookie')).toBe(false);
+  }
+  const same = await signIn(post({ user: 'alice', next: '/' }, { origin: 'http://localhost:3000', host: 'localhost:3000' }));
+  expect(same.status).toBe(303);
 });
 
 test('a sign-in that is not a form is refused with 400', async () => {

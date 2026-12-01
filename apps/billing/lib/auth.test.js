@@ -60,6 +60,13 @@ test('a token issued or valid only in the future is refused, beyond the skew', (
   expect(verify(sign(good({ nbf: null })))).toBeNull();
 });
 
+test('only tokens made for this app are accepted', () => {
+  expect(AUDIENCE).toBe('billing');
+  expect(verify(sign(good({ aud: 'hr' })))).toBeNull();
+  expect(verify(sign(good({ aud: 'portal-session' })))).toBeNull();
+  expect(verify(sign(good({ aud: 'portal-apps' })))).toBeNull();
+});
+
 test('the wrong issuer or audience is refused', () => {
   expect(verify(sign(good({ iss: 'someone-else' })))).toBeNull();
   expect(verify(sign(good({ iss: undefined })))).toBeNull();

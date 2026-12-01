@@ -5,7 +5,9 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 // not whoever forwarded the request. Copied into each app that checks tokens,
 // on purpose, like lib/db.js and lib/http.js.
 export const ISSUER = 'portal-dev-idp';
-export const AUDIENCE = 'portal-apps';
+// Only tokens issued for this app are accepted (with Entra ID: the app's own
+// client ID), so a token meant for another app is refused here.
+export const AUDIENCE = 'hr';
 export const MIN_SECRET_LENGTH = 32;
 const CLOCK_SKEW_S = 60; // how far clocks may disagree between containers
 const MAX_TOKEN_LENGTH = 8192;

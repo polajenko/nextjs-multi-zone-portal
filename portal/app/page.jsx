@@ -2,16 +2,17 @@ import { cookies } from 'next/headers';
 import { Suspense } from 'react';
 import { accessFor } from '../lib/access.js';
 import { loadApps, widgetUrl } from '../lib/registry.js';
-import { SESSION_COOKIE, readSession } from '../lib/session.js';
+import { SESSION_COOKIE, appToken, readSession } from '../lib/session.js';
 import { fetchWidget } from '../lib/widgets.js';
 import Tile from './Tile.jsx';
 
 // Built on every request: widgets show live data from each team app.
 export const dynamic = 'force-dynamic';
 
-// Fetches the widget as the signed-in user, so the app can check who is asking.
-export async function WidgetTile({ app, token }) {
-  const result = await fetchWidget(widgetUrl(app), { headers: { authorization: `Bearer ${token}` } });
+// Fetches the widget as the signed-in user (with a token for this app only),
+// so the app can check who is asking.
+export async function WidgetTile({ app, user }) {
+  const result = await fetchWidget(widgetUrl(app), { headers: { authorization: `Bearer ${appToken(user, app.id)}` } });
   return <Tile app={app} result={result} />;
 }
 
@@ -45,7 +46,7 @@ export default async function Home() {
         {access.apps.map((app) => (
           // One Suspense per tile: each tile streams in on its own.
           <Suspense key={app.id} fallback={<section className="tile"><h2>{app.name}</h2><p className="muted">Loading…</p></section>}>
-            <WidgetTile app={app} token={session.token} />
+            <WidgetTile app={app} user={session.user} />
           </Suspense>
         ))}
       </div>

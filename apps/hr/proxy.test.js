@@ -113,3 +113,9 @@ test('a POST with an HTML accept header is not treated as a page load', async ()
   const res = await proxy(new NextRequest(`http://localhost:3001${BASE_PATH}`, { method: 'POST', headers: page, nextConfig: { basePath: BASE_PATH } }));
   expect(res.headers.get('content-type')).toMatch(/json/);
 });
+
+test('client-side navigation (rsc header) gets JSON errors, not a page', async () => {
+  const res = await proxy(req('', { ...page, rsc: '1' }));
+  expect(res.status).toBe(401);
+  expect(res.headers.get('content-type')).toMatch(/json/);
+});

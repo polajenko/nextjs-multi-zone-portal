@@ -1,4 +1,4 @@
-import { verifyToken } from './jwt.js';
+import { ISSUER, SESSION_AUDIENCE, signToken, verifyToken } from './jwt.js';
 import { isPortalPath } from './widgets.js';
 
 // The signed-in user's token lives in this cookie. Team apps never see it:
@@ -6,10 +6,20 @@ import { isPortalPath } from './widgets.js';
 export const SESSION_COOKIE = 'portal_session';
 
 // The user for a cookie value, as { user, token }, or null when there is no
-// valid token. Never throws.
+// valid session token. Never throws.
 export function readSession(token, { env = process.env, now = Date.now() } = {}) {
-  const user = verifyToken(token, env.AUTH_TOKEN_SECRET, { now });
+  const user = verifyToken(token, env.AUTH_TOKEN_SECRET, { audience: SESSION_AUDIENCE, now });
   return user ? { user, token } : null;
+}
+
+export const APP_TOKEN_TTL_S = 5 * 60;
+
+// A short-lived token for one app (aud = the app's id), sent instead of the
+// session token. Call only after readSession succeeded, so the secret is usable.
+export function appToken(user, appId, { env = process.env, now = Date.now() } = {}) {
+  const iat = Math.floor(now / 1000);
+  const claims = { sub: user.sub, name: user.name, roles: user.roles, iss: ISSUER, aud: appId, iat, exp: iat + APP_TOKEN_TTL_S };
+  return signToken(claims, env.AUTH_TOKEN_SECRET);
 }
 
 // True when the browser reached the portal over https (directly or behind a proxy).
@@ -18,9 +28,17 @@ export function isHttps(request) {
 }
 
 // A form post from another site is refused, so a page elsewhere can't sign a
-// visitor in as someone else, or out.
+// visitor in as someone else, or out. Newer browsers say so in Sec-Fetch-Site;
+// older ones send an Origin that differs from the portal's host (or "null").
 export function crossSite(request) {
-  return request.headers.get('sec-fetch-site') === 'cross-site';
+  if (request.headers.get('sec-fetch-site') === 'cross-site') return true;
+  const origin = request.headers.get('origin');
+  if (origin === null) return false;
+  try {
+    return new URL(origin).host !== request.headers.get('host');
+  } catch {
+    return true;
+  }
 }
 
 export function sessionCookie(token, { secure, maxAge }) {
@@ -43,7 +61,8 @@ export function withoutSessionCookie(cookieHeader) {
 }
 
 // The request headers a team app receives: the session cookie removed and the
-// token sent as a Bearer header, replacing any Authorization the browser sent.
+// app's own token (see appToken) sent as a Bearer header, replacing any
+// Authorization the browser sent.
 export function headersForApp(source, token) {
   const headers = new Headers(source);
   const cookie = withoutSessionCookie(headers.get('cookie'));
