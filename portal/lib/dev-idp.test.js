@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { TOKEN_TTL_S, demoUsersFile, issueToken, listDemoUsers } from './dev-idp.js';
-import { verifyToken } from './jwt.js';
+import { sessionKey, verifyToken } from './jwt.js';
 
 const SECRET = 'a-test-secret-that-is-at-least-32-chars';
 const NOW = Date.UTC(2026, 11, 1, 12, 0, 0);
@@ -48,11 +48,11 @@ test('listDemoUsers gives no users, and says why, for a missing or bad file', ()
 
 test('issueToken signs a one-hour token with the user\'s id, name and roles', () => {
   const result = issueToken('alice', { env: { AUTH_TOKEN_SECRET: SECRET }, now: NOW, users });
-  expect(verifyToken(result.token, SECRET, { audience: 'portal-session', now: NOW })).toEqual({ sub: 'alice', name: 'Alice', roles: ['admin'] });
+  expect(verifyToken(result.token, sessionKey(SECRET), { audience: 'portal-session', now: NOW })).toEqual({ sub: 'alice', name: 'Alice', roles: ['admin'] });
   const claims = JSON.parse(Buffer.from(result.token.split('.')[1], 'base64url').toString());
   expect(claims).toMatchObject({ iss: 'portal-dev-idp', aud: 'portal-session', iat: NOW / 1000, exp: NOW / 1000 + TOKEN_TTL_S });
   expect(TOKEN_TTL_S).toBe(3600);
-  expect(verifyToken(result.token, SECRET, { audience: 'portal-session', now: NOW + (TOKEN_TTL_S + 61) * 1000 })).toBeNull();
+  expect(verifyToken(result.token, sessionKey(SECRET), { audience: 'portal-session', now: NOW + (TOKEN_TTL_S + 61) * 1000 })).toBeNull();
 });
 
 test('issueToken refuses an unknown user', () => {
@@ -72,7 +72,7 @@ test('issueToken refuses to sign at all when the secret is missing or short (fai
 test('issueToken uses the real users file, clock and environment by default', () => {
   vi.stubEnv('AUTH_TOKEN_SECRET', SECRET);
   try {
-    expect(verifyToken(issueToken('bob').token, SECRET, { audience: 'portal-session' })?.roles).toEqual(['billing']);
+    expect(verifyToken(issueToken('bob').token, sessionKey(SECRET), { audience: 'portal-session' })?.roles).toEqual(['billing']);
   } finally {
     vi.unstubAllEnvs();
   }

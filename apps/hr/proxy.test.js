@@ -27,7 +27,7 @@ const page = { accept: 'text/html,application/xhtml+xml' };
 const json = { accept: 'application/json' };
 const as = (sub, roles) => ({ authorization: `Bearer ${tokenFor(sub, roles)}` });
 
-beforeEach(() => vi.stubEnv('AUTH_TOKEN_SECRET', SECRET));
+beforeEach(() => vi.stubEnv('APP_TOKEN_KEY', SECRET));
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.clearAllMocks();
@@ -51,7 +51,7 @@ test('an API call without a token, or with a forged one, gets 401 JSON', async (
 });
 
 test('a token is refused when the app has no usable secret', async () => {
-  vi.stubEnv('AUTH_TOKEN_SECRET', '');
+  vi.stubEnv('APP_TOKEN_KEY', '');
   expect((await proxy(req('/api/widget', { ...json, ...as('carol', ['hr']) }))).status).toBe(401);
 });
 

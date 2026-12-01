@@ -17,7 +17,8 @@ export function grantsFile(env = process.env) {
 export function getDb({
   url = process.env.MONGO_URL ?? 'mongodb://mongo:27017',
   dbName = process.env.MONGO_DB ?? 'portal',
-  createClient = (u) => new MongoClient(u, { serverSelectionTimeoutMS: 3000 }),
+  // timeoutMS bounds every operation, so a stalled query fails instead of hanging.
+  createClient = (u) => new MongoClient(u, { serverSelectionTimeoutMS: 3000, timeoutMS: 3000 }),
   seed = seedGrants,
 } = {}) {
   if (!clientPromise) {

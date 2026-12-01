@@ -1,11 +1,11 @@
 import { TOKEN_TTL_S, issueToken } from '../../../lib/dev-idp.js';
-import { portalPage } from '../../../lib/forward.js';
+import { htmlHeaders, portalPage } from '../../../lib/forward.js';
 import { crossSite, isHttps, safeNext, sessionCookie } from '../../../lib/session.js';
 
 export const dynamic = 'force-dynamic';
 
 const html = (status, title, text) =>
-  new Response(portalPage(title, title, text), { status, headers: { 'content-type': 'text/html; charset=utf-8' } });
+  new Response(portalPage(title, title, text), { status, headers: htmlHeaders() });
 
 // POST /api/sign-in (form fields: user, next). Development stand-in: signs a
 // token for the chosen demo user, sets the session cookie and goes to `next`.

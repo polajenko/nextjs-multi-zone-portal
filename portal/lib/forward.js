@@ -1,3 +1,4 @@
+import { CSP } from './csp.js';
 import { BAR_TAG } from './portal-bar.js';
 import { SESSION_COOKIE } from './session.js';
 
@@ -82,10 +83,7 @@ export async function forwardPage(
   } catch (err) {
     const timedOut = err?.name === 'TimeoutError';
     log(`Portal: ${target.origin} ${timedOut ? 'took too long to answer' : 'could not be reached'}:`, err?.message);
-    return new Response(unavailablePage(timedOut), {
-      status: timedOut ? 504 : 502,
-      headers: { 'content-type': 'text/html; charset=utf-8' },
-    });
+    return new Response(unavailablePage(timedOut), { status: timedOut ? 504 : 502, headers: htmlHeaders() });
   } finally {
     clearTimeout(timer);
   }
@@ -96,6 +94,8 @@ export async function forwardPage(
   const cookies = out.getSetCookie();
   out.delete('set-cookie');
   for (const cookie of cookies) if (cookie.split('=')[0].trim() !== SESSION_COOKIE) out.append('set-cookie', cookie);
+  // Added next to any policy the app sets: browsers enforce both.
+  out.append('content-security-policy', CSP);
   // A redirect to the app's internal address must point back through the portal.
   const location = out.get('location');
   if (location) {
@@ -124,6 +124,11 @@ export async function forwardPage(
 function unavailablePage(timedOut) {
   const why = timedOut ? 'It took too long to answer.' : 'It could not be reached.';
   return portalPage('App unavailable', "This app isn't available right now", `${why} The rest of the portal still works. Try again in a minute.`);
+}
+
+// Headers for a portal-made HTML page.
+export function htmlHeaders() {
+  return { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CSP };
 }
 
 const escapeHtml = (text) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { contentSecurityPolicy } from './lib/csp.js';
 
 // One version for the header/footer script, baked into every bundle (pages,
 // route and proxy.js alike) and used in the script's URL. It covers the
@@ -17,6 +18,11 @@ export function portalBarVersion(read = (file) => readFileSync(new URL(file, imp
 export default {
   output: 'standalone',
   env: { PORTAL_BAR_VERSION: process.env.NODE_ENV === 'production' ? portalBarVersion() : 'dev' },
+  // The portal's own pages. Team pages get the same policy from forwardPage.
+  async headers() {
+    const csp = contentSecurityPolicy({ dev: process.env.NODE_ENV !== 'production' });
+    return [{ source: '/:path*', headers: [{ key: 'Content-Security-Policy', value: csp }] }];
+  },
   experimental: {
     // API calls, JS files and in-app navigation are forwarded by Next itself.
     // A team app that stops answering gets cut off after 10s instead of 30s.

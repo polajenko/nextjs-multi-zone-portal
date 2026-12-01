@@ -61,7 +61,8 @@ export function validateWidget(data) {
 export async function fetchWidget(url, { timeoutMs = 2000, fetchImpl = fetch, headers = {} } = {}) {
   let res;
   try {
-    res = await fetchImpl(url, { headers, signal: AbortSignal.timeout(timeoutMs), cache: 'no-store' });
+    // A redirect is refused, so a widget endpoint can't point the portal's server elsewhere.
+    res = await fetchImpl(url, { headers, redirect: 'error', signal: AbortSignal.timeout(timeoutMs), cache: 'no-store' });
   } catch (err) {
     return { ok: false, error: err?.name === 'TimeoutError' ? 'The app took too long to answer.' : 'The app could not be reached.' };
   }

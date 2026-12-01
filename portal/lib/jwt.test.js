@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { expect, test } from 'vitest';
-import { ISSUER, SESSION_AUDIENCE as AUDIENCE, secretProblem, signToken, verifyToken } from './jwt.js';
+import { ISSUER, SESSION_AUDIENCE as AUDIENCE, appKey, deriveKey, secretProblem, sessionKey, signToken, verifyToken } from './jwt.js';
 
 const SECRET = 'a-test-secret-that-is-at-least-32-chars';
 const NOW = Date.UTC(2026, 11, 1, 12, 0, 0);
@@ -118,4 +118,18 @@ test('verifyToken uses the real clock by default', () => {
   const t = Math.floor(Date.now() / 1000);
   expect(verifyToken(sign(good({ iat: t, exp: t + 60 })), SECRET, { audience: AUDIENCE })?.sub).toBe('bob');
   expect(verifyToken(sign(good({ iat: t - 7200, exp: t - 3600 })), SECRET, { audience: AUDIENCE })).toBeNull();
+});
+
+test('derived keys are 64 hex characters, differ by purpose and app, and need a usable master secret', () => {
+  expect(sessionKey(SECRET)).toMatch(/^[0-9a-f]{64}$/);
+  expect(appKey(SECRET, 'billing')).toMatch(/^[0-9a-f]{64}$/);
+  const keys = new Set([sessionKey(SECRET), appKey(SECRET, 'billing'), appKey(SECRET, 'hr'), appKey('another-secret-that-is-also-32-chars-long', 'billing'), SECRET]);
+  expect(keys.size).toBe(5);
+  expect(appKey(SECRET, 'billing')).toBe(deriveKey(SECRET, 'app-token:billing'));
+  for (const bad of [undefined, '', 'x'.repeat(31)]) {
+    expect(sessionKey(bad)).toBeNull();
+    expect(appKey(bad, 'billing')).toBeNull();
+    expect(() => signToken(good(), sessionKey(bad))).toThrow();
+    expect(verifyToken(sign(good()), sessionKey(bad), { audience: AUDIENCE, now: NOW })).toBeNull();
+  }
 });

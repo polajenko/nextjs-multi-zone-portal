@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { CACHE_MAX, CACHE_TTL_MS, accessFor, resetAccessForTests } from './access.js';
+import { CACHE_MAX, CACHE_TTL_MS, TIME_LIMIT_MS, accessFor, resetAccessForTests } from './access.js';
 
 afterEach(() => resetAccessForTests());
 
@@ -104,4 +104,30 @@ test('the default hook and database are used when none are given', async () => {
     errors.mockRestore();
     vi.unstubAllEnvs();
   }
+});
+
+test('a check that never answers fails closed after the time limit, and is not remembered', async () => {
+  const errors = vi.fn();
+  const never = vi.fn(() => new Promise(() => {}));
+  const started = Date.now();
+  expect(await accessFor(bob, apps, { policy: never, db, log: errors, now: 0, timeoutMs: 30 })).toEqual({ ok: false });
+  expect(Date.now() - started).toBeLessThan(1000);
+  expect(errors).toHaveBeenCalledWith('Access check took longer than 30 ms, refusing access.');
+  // The next request checks again instead of waiting on the stuck one.
+  const policy = vi.fn(async (u, list) => list);
+  expect(await accessFor(bob, apps, { policy, db, log, now: 1, timeoutMs: 30 })).toEqual({ ok: true, apps });
+  expect(policy).toHaveBeenCalledTimes(1);
+  expect(TIME_LIMIT_MS).toBe(3000);
+});
+
+test('requests waiting on a stuck check are all released at the time limit', async () => {
+  const never = () => new Promise(() => {});
+  const a = accessFor(bob, apps, { policy: never, db, log, now: 0, timeoutMs: 30 });
+  const b = accessFor(bob, apps, { policy: never, db, log, now: 1, timeoutMs: 30 });
+  expect(await Promise.all([a, b])).toEqual([{ ok: false }, { ok: false }]);
+});
+
+test('a database that never connects also fails closed at the time limit', async () => {
+  const stuckDb = () => new Promise(() => {});
+  expect(await accessFor(bob, apps, { policy: async (u, list) => list, db: stuckDb, log, timeoutMs: 30 })).toEqual({ ok: false });
 });

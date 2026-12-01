@@ -42,3 +42,17 @@ test('the script route caches only the built version for good', async () => {
   expect(cache('?v=000000000000')).toBe('no-cache');
   expect(cache('')).toBe('no-cache');
 });
+
+test('every portal page gets the Content-Security-Policy; only a dev server may also use eval', async () => {
+  const { CSP } = await import('./lib/csp.js');
+  vi.stubEnv('NODE_ENV', 'production');
+  const prod = (await import('./next.config.mjs')).default;
+  const [rule] = await prod.headers();
+  expect(rule.source).toBe('/:path*');
+  expect(rule.headers).toEqual([{ key: 'Content-Security-Policy', value: CSP }]);
+  expect(CSP).not.toContain('unsafe-eval');
+  vi.resetModules();
+  vi.stubEnv('NODE_ENV', 'development');
+  const [devRule] = await (await import('./next.config.mjs')).default.headers();
+  expect(devRule.headers[0].value).toContain("script-src 'self' 'unsafe-inline' 'unsafe-eval'");
+});

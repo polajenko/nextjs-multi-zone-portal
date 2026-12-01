@@ -1,7 +1,13 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-// Signed user tokens in JWT format (HS256, a shared secret). The portal signs
-// them; team apps check them with their own copy of the checking code.
+// Signed user tokens in JWT format (HS256). The portal signs them; team apps
+// that check tokens have their own copy of the checking code.
+//
+// Only the portal holds the master secret (AUTH_TOKEN_SECRET). It never signs
+// with it directly: session tokens use a key derived for sessions, and each
+// app's tokens use a key derived for that app (see appKey). An app is given
+// only its own key, so it can check its own tokens but can't sign a session
+// or a token for another app.
 //
 // Two kinds, told apart by the audience (`aud`):
 //   - the session token in the portal's cookie: aud "portal-session", 1 hour.
@@ -26,6 +32,15 @@ export function secretProblem(secret) {
   }
   return null;
 }
+
+// A key derived from the master secret for one purpose, as 64 hex characters.
+// Returns null when the master secret is unusable, so nothing can be signed or
+// checked with it (signToken throws, verifyToken refuses).
+export function deriveKey(master, label) {
+  return secretProblem(master) ? null : createHmac('sha256', master).update(label).digest('hex');
+}
+export const sessionKey = (master) => deriveKey(master, 'session');
+export const appKey = (master, appId) => deriveKey(master, `app-token:${appId}`);
 
 // Signs claims as an HS256 JWT. Throws when the secret is unusable, so a
 // token is never signed with a weak or empty key.

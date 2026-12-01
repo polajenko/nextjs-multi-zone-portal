@@ -140,3 +140,30 @@ test('fetchWidget reports an app that refuses the user as an error for that tile
   const result = await fetchWidget('http://x/api/widget', { fetchImpl: async () => Response.json({ error: 'no' }, { status: 403 }) });
   expect(result).toEqual({ ok: false, error: 'The app answered with an error (HTTP 403).' });
 });
+
+test('fetchWidget refuses to follow a redirect from the widget endpoint', async () => {
+  const fetchImpl = vi.fn(async () => Response.json({}));
+  await fetchWidget('http://x/api/widget', { fetchImpl });
+  expect(fetchImpl.mock.calls[0][1].redirect).toBe('error');
+});
+
+test('a real redirect from a widget endpoint becomes an error for that tile, and the target is never fetched', async () => {
+  const { createServer } = await import('node:http');
+  let targetHit = false;
+  const server = createServer((req, res) => {
+    if (req.url === '/target') {
+      targetHit = true;
+      res.end('{}');
+    } else {
+      res.writeHead(302, { location: '/target' }).end();
+    }
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const result = await fetchWidget(`http://127.0.0.1:${server.address().port}/api/widget`);
+    expect(result).toEqual({ ok: false, error: 'The app could not be reached.' });
+    expect(targetHit).toBe(false);
+  } finally {
+    server.close();
+  }
+});

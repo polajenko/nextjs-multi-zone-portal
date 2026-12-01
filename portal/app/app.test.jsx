@@ -12,7 +12,7 @@ const { loadApps } = await import('../lib/registry.js');
 const { fetchWidget } = await import('../lib/widgets.js');
 const { accessFor } = await import('../lib/access.js');
 const { cookies } = await import('next/headers');
-const { signToken, verifyToken } = await import('../lib/jwt.js');
+const { appKey, sessionKey, signToken, verifyToken } = await import('../lib/jwt.js');
 const { default: Home, WidgetTile, dynamic } = await import('./page.jsx');
 const { default: Tile } = await import('./Tile.jsx');
 const { default: RootLayout, metadata } = await import('./layout.jsx');
@@ -23,7 +23,7 @@ const billing = { id: 'billing', name: 'Billing', path: '/billing', origin: 'htt
 const hr = { id: 'hr', name: 'People', path: '/hr', origin: 'http://hr:3000' };
 const SECRET = 'a-test-secret-that-is-at-least-32-chars';
 const t = Math.floor(Date.now() / 1000);
-const TOKEN = signToken({ sub: 'bob', name: 'Bob', roles: ['billing'], iss: 'portal-dev-idp', aud: 'portal-session', iat: t, exp: t + 3600 }, SECRET);
+const TOKEN = signToken({ sub: 'bob', name: 'Bob', roles: ['billing'], iss: 'portal-dev-idp', aud: 'portal-session', iat: t, exp: t + 3600 }, sessionKey(SECRET));
 
 const withCookie = (value) => cookies.mockResolvedValue({ get: (name) => (name === 'portal_session' && value ? { value } : undefined) });
 
@@ -89,8 +89,9 @@ test('WidgetTile fetches the app widget from its internal address with a token f
   expect(url).toBe('http://billing:3000/billing/api/widget');
   const token = headers.authorization.replace(/^Bearer /, '');
   expect(token).not.toBe(TOKEN);
-  expect(verifyToken(token, SECRET, { audience: 'billing' })).toEqual(user);
-  expect(verifyToken(token, SECRET, { audience: 'portal-session' })).toBeNull();
+  expect(verifyToken(token, appKey(SECRET, 'billing'), { audience: 'billing' })).toEqual(user);
+  expect(verifyToken(token, sessionKey(SECRET), { audience: 'billing' })).toBeNull();
+  expect(verifyToken(token, appKey(SECRET, 'hr'), { audience: 'billing' })).toBeNull();
   expect(el.type).toBe(Tile);
   expect(el.props.result).toEqual({ ok: false, error: 'x' });
 });

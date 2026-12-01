@@ -1,4 +1,4 @@
-import { ISSUER, SESSION_AUDIENCE, signToken, verifyToken } from './jwt.js';
+import { ISSUER, SESSION_AUDIENCE, appKey, sessionKey, signToken, verifyToken } from './jwt.js';
 import { isPortalPath } from './widgets.js';
 
 // The signed-in user's token lives in this cookie. Team apps never see it:
@@ -8,18 +8,19 @@ export const SESSION_COOKIE = 'portal_session';
 // The user for a cookie value, as { user, token }, or null when there is no
 // valid session token. Never throws.
 export function readSession(token, { env = process.env, now = Date.now() } = {}) {
-  const user = verifyToken(token, env.AUTH_TOKEN_SECRET, { audience: SESSION_AUDIENCE, now });
+  const user = verifyToken(token, sessionKey(env.AUTH_TOKEN_SECRET), { audience: SESSION_AUDIENCE, now });
   return user ? { user, token } : null;
 }
 
 export const APP_TOKEN_TTL_S = 5 * 60;
 
-// A short-lived token for one app (aud = the app's id), sent instead of the
-// session token. Call only after readSession succeeded, so the secret is usable.
+// A short-lived token for one app (aud = the app's id), signed with that app's
+// own key and sent instead of the session token. Call only after readSession
+// succeeded, so the secret is usable.
 export function appToken(user, appId, { env = process.env, now = Date.now() } = {}) {
   const iat = Math.floor(now / 1000);
   const claims = { sub: user.sub, name: user.name, roles: user.roles, iss: ISSUER, aud: appId, iat, exp: iat + APP_TOKEN_TTL_S };
-  return signToken(claims, env.AUTH_TOKEN_SECRET);
+  return signToken(claims, appKey(env.AUTH_TOKEN_SECRET, appId));
 }
 
 // True when the browser reached the portal over https (directly or behind a proxy).

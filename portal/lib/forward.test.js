@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import { forwardPage, injectBarStream, portalPage, wantsFullPage, withoutHopByHop } from './forward.js';
 import { BAR_TAG } from './portal-bar.js';
+import { CSP } from './csp.js';
 
 const h = (obj) => new Headers(obj);
 
@@ -271,4 +272,13 @@ test('portalPage escapes its text and carries the portal bar', () => {
   expect(html).toContain('<h1>&#60;h&#62;</h1>');
   expect(html).toContain('<p>&#34;x&#34; &#39;y&#39;</p>');
   expect(html).toContain(BAR_TAG);
+});
+
+test('forwardPage adds the portal\'s Content-Security-Policy next to any the app sets', async () => {
+  const fetchImpl = async () =>
+    new Response('<head></head>', { headers: { 'content-type': 'text/html', 'content-security-policy': "img-src 'none'" } });
+  const res = await forwardPage(request(), target, { fetchImpl });
+  expect(res.headers.get('content-security-policy')).toBe(`img-src 'none', ${CSP}`);
+  const down = await forwardPage(request(), target, { fetchImpl: async () => { throw new Error('x'); }, log: () => {} });
+  expect(down.headers.get('content-security-policy')).toBe(CSP);
 });

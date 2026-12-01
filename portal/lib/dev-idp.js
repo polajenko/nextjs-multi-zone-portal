@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { ISSUER, SESSION_AUDIENCE, secretProblem, signToken } from './jwt.js';
+import { ISSUER, SESSION_AUDIENCE, secretProblem, sessionKey, signToken } from './jwt.js';
 
 // DEVELOPMENT STAND-IN for a real identity provider (Microsoft Entra ID later).
 // It lists made-up users from config/demo-users.json and signs a token for the
@@ -41,5 +41,5 @@ export function issueToken(userId, { env = process.env, now = Date.now(), users 
   if (!user) return { status: 400, error: 'Unknown demo user.' };
   const iat = Math.floor(now / 1000);
   const claims = { sub: user.id, name: user.name, roles: user.roles, iss: ISSUER, aud: SESSION_AUDIENCE, iat, exp: iat + TOKEN_TTL_S };
-  return { token: signToken(claims, env.AUTH_TOKEN_SECRET) };
+  return { token: signToken(claims, sessionKey(env.AUTH_TOKEN_SECRET)) };
 }

@@ -110,20 +110,20 @@ test('bearerToken reads only a well-formed Bearer header', () => {
 
 test('userFromRequest checks the Bearer token with the secret from the environment', () => {
   const request = new Request('http://x/billing', { headers: { authorization: `Bearer ${sign(good())}` } });
-  expect(userFromRequest(request, { env: { AUTH_TOKEN_SECRET: SECRET }, now: NOW })?.sub).toBe('bob');
+  expect(userFromRequest(request, { env: { APP_TOKEN_KEY: SECRET }, now: NOW })?.sub).toBe('bob');
   expect(userFromRequest(request, { env: {}, now: NOW })).toBeNull();
-  expect(userFromRequest(new Request('http://x/billing'), { env: { AUTH_TOKEN_SECRET: SECRET }, now: NOW })).toBeNull();
+  expect(userFromRequest(new Request('http://x/billing'), { env: { APP_TOKEN_KEY: SECRET }, now: NOW })).toBeNull();
 });
 
 test('userFromRequest uses the real clock and environment by default', () => {
   const t = Math.floor(Date.now() / 1000);
   const request = new Request('http://x/', { headers: { authorization: `Bearer ${sign(good({ iat: t, exp: t + 60 }))}` } });
-  const before = process.env.AUTH_TOKEN_SECRET;
-  process.env.AUTH_TOKEN_SECRET = SECRET;
+  const before = process.env.APP_TOKEN_KEY;
+  process.env.APP_TOKEN_KEY = SECRET;
   try {
     expect(userFromRequest(request)?.sub).toBe('bob');
   } finally {
-    if (before === undefined) delete process.env.AUTH_TOKEN_SECRET;
-    else process.env.AUTH_TOKEN_SECRET = before;
+    if (before === undefined) delete process.env.APP_TOKEN_KEY;
+    else process.env.APP_TOKEN_KEY = before;
   }
 });

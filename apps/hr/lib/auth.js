@@ -1,9 +1,11 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 // Checks the user token sent as "Authorization: Bearer <token>" (JWT, HS256).
-// This app trusts the token's issuer and the shared secret (AUTH_TOKEN_SECRET),
-// not whoever forwarded the request. Copied into each app that checks tokens,
-// on purpose, like lib/db.js and lib/http.js.
+// This app trusts the token issuer and its own key (APP_TOKEN_KEY), not
+// whoever forwarded the request. The key is made for this app alone: it checks
+// tokens for this app and can't sign anything another app or the issuer would
+// accept. Copied into each app that checks tokens, on purpose, like lib/db.js
+// and lib/http.js.
 export const ISSUER = 'portal-dev-idp';
 // Only tokens issued for this app are accepted (with Entra ID: the app's own
 // client ID), so a token meant for another app is refused here.
@@ -17,7 +19,7 @@ const hmac = (data, secret) => createHmac('sha256', secret).update(data).digest(
 
 export function secretProblem(secret) {
   if (typeof secret !== 'string' || secret.length < MIN_SECRET_LENGTH) {
-    return `AUTH_TOKEN_SECRET is missing or shorter than ${MIN_SECRET_LENGTH} characters.`;
+    return `APP_TOKEN_KEY is missing or shorter than ${MIN_SECRET_LENGTH} characters.`;
   }
   return null;
 }
@@ -70,5 +72,5 @@ export function bearerToken(headers) {
 
 // The signed-in user for a request, or null.
 export function userFromRequest(request, { env = process.env, now = Date.now() } = {}) {
-  return verifyToken(bearerToken(request.headers), env.AUTH_TOKEN_SECRET, { now });
+  return verifyToken(bearerToken(request.headers), env.APP_TOKEN_KEY, { now });
 }

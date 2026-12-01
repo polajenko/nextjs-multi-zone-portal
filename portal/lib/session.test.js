@@ -1,10 +1,10 @@
 import { expect, test, vi } from 'vitest';
-import { signToken, verifyToken } from './jwt.js';
+import { appKey, sessionKey, signToken, verifyToken } from './jwt.js';
 import { APP_TOKEN_TTL_S, SESSION_COOKIE, appToken, crossSite, headersForApp, isHttps, readSession, safeNext, sessionCookie, withoutSessionCookie } from './session.js';
 
 const SECRET = 'a-test-secret-that-is-at-least-32-chars';
 const t = Math.floor(Date.now() / 1000);
-const token = signToken({ sub: 'bob', name: 'Bob', roles: ['billing'], iss: 'portal-dev-idp', aud: 'portal-session', iat: t, exp: t + 3600 }, SECRET);
+const token = signToken({ sub: 'bob', name: 'Bob', roles: ['billing'], iss: 'portal-dev-idp', aud: 'portal-session', iat: t, exp: t + 3600 }, sessionKey(SECRET));
 
 test('readSession gives the user and token for a valid cookie, and null otherwise', () => {
   const env = { AUTH_TOKEN_SECRET: SECRET };
@@ -25,13 +25,13 @@ test('appToken makes a 5-minute token for one app only, with the user\'s id, nam
   const env = { AUTH_TOKEN_SECRET: SECRET };
   const now = t * 1000;
   const token = appToken({ sub: 'bob', name: 'Bob', roles: ['billing'] }, 'billing', { env, now });
-  expect(verifyToken(token, SECRET, { audience: 'billing', now })).toEqual({ sub: 'bob', name: 'Bob', roles: ['billing'] });
-  expect(verifyToken(token, SECRET, { audience: 'hr', now })).toBeNull();
-  expect(verifyToken(token, SECRET, { audience: 'billing', now: now + (APP_TOKEN_TTL_S + 61) * 1000 })).toBeNull();
+  expect(verifyToken(token, appKey(SECRET, 'billing'), { audience: 'billing', now })).toEqual({ sub: 'bob', name: 'Bob', roles: ['billing'] });
+  expect(verifyToken(token, appKey(SECRET, 'hr'), { audience: 'billing', now })).toBeNull();
+  expect(verifyToken(token, appKey(SECRET, 'billing'), { audience: 'billing', now: now + (APP_TOKEN_TTL_S + 61) * 1000 })).toBeNull();
   expect(APP_TOKEN_TTL_S).toBe(300);
   vi.stubEnv('AUTH_TOKEN_SECRET', SECRET);
   try {
-    expect(verifyToken(appToken({ sub: 'a', name: 'A', roles: [] }, 'hr'), SECRET, { audience: 'hr' })?.sub).toBe('a');
+    expect(verifyToken(appToken({ sub: 'a', name: 'A', roles: [] }, 'hr'), appKey(SECRET, 'hr'), { audience: 'hr' })?.sub).toBe('a');
   } finally {
     vi.unstubAllEnvs();
   }
@@ -100,4 +100,17 @@ test('headersForApp sends the token as Bearer, replacing the browser\'s, and dro
   expect(out.get('accept')).toBe('x');
   const only = headersForApp(new Headers({ cookie: `${SESSION_COOKIE}=${token}` }), token);
   expect(only.has('cookie')).toBe(false);
+});
+
+test('an app\'s key cannot make a token the portal accepts as a session', () => {
+  const env = { AUTH_TOKEN_SECRET: SECRET };
+  const claims = { sub: 'mallory', name: 'M', roles: ['admin'], iss: 'portal-dev-idp', aud: 'portal-session', iat: t, exp: t + 3600 };
+  expect(readSession(signToken(claims, appKey(SECRET, 'billing')), { env })).toBeNull();
+  expect(readSession(signToken(claims, sessionKey(SECRET)), { env })?.user.sub).toBe('mallory');
+});
+
+test('one app\'s key cannot make a token that another app accepts', () => {
+  const claims = { sub: 'mallory', name: 'M', roles: ['admin'], iss: 'portal-dev-idp', aud: 'hr', iat: t, exp: t + 300 };
+  expect(verifyToken(signToken(claims, appKey(SECRET, 'billing')), appKey(SECRET, 'hr'), { audience: 'hr' })).toBeNull();
+  expect(verifyToken(signToken(claims, appKey(SECRET, 'hr')), appKey(SECRET, 'hr'), { audience: 'hr' })?.sub).toBe('mallory');
 });

@@ -1,7 +1,7 @@
 import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server';
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { signToken, verifyToken } from './lib/jwt.js';
+import { appKey, sessionKey, signToken, verifyToken } from './lib/jwt.js';
 
 vi.mock('./lib/registry.js', async (importOriginal) => ({ ...(await importOriginal()), loadApps: vi.fn() }));
 vi.mock('./lib/forward.js', async (importOriginal) => ({ ...(await importOriginal()), forwardPage: vi.fn() }));
@@ -18,7 +18,7 @@ const SECRET = 'a-test-secret-that-is-at-least-32-chars';
 const billing = { id: 'billing', name: 'Billing', path: '/billing', origin: 'http://billing:3000', roles: ['billing'] };
 const hr = { id: 'hr', name: 'People', path: '/hr', origin: 'http://hr:3000', roles: ['hr'] };
 
-function tokenFor(sub, roles, { secret = SECRET, exp } = {}) {
+function tokenFor(sub, roles, { secret = sessionKey(SECRET), exp } = {}) {
   const t = Math.floor(Date.now() / 1000);
   return signToken({ sub, name: sub, roles, iss: 'portal-dev-idp', aud: 'portal-session', iat: t, exp: exp ?? t + 3600 }, secret);
 }
@@ -39,7 +39,7 @@ const page = { accept: 'text/html' };
 const json = { accept: 'application/json' };
 const signedIn = (token = BOB, extra = {}) => ({ cookie: `theme=dark; portal_session=${token}`, ...extra });
 // The user in a Bearer header, if it is a valid token for that app.
-const bearerUser = (header, app) => verifyToken(header?.replace(/^Bearer /, ''), SECRET, { audience: app });
+const bearerUser = (header, app) => verifyToken(header?.replace(/^Bearer /, ''), appKey(SECRET, app), { audience: app });
 
 test('a path that belongs to no app is left to the portal, signed in or not', async () => {
   expect((await proxy(req('/somewhere'))).headers.get('x-middleware-next')).toBe('1');
@@ -117,6 +117,7 @@ test('signed in but not allowed: 403, a portal page for page loads and JSON othe
   expect(html).toContain('No access');
   expect(html).toContain('You don&#39;t have access to People.');
   expect(html).toContain('/portal-bar.js');
+  expect(pageRes.headers.get('content-security-policy')).toMatch(/^default-src 'self'; script-src 'self' 'unsafe-inline'/);
   const apiRes = await proxy(req('/hr/api/employees', signedIn(BOB, json)));
   expect(apiRes.status).toBe(403);
   expect((await apiRes.json()).error).toMatch(/access to People/);
@@ -150,6 +151,29 @@ test('the matcher (checked by Next itself) skips the portal\'s own files, menu s
   expect(matches('/portal-bar.js')).toBe(false);
   expect(matches('/portal-bar.js?v=abc123')).toBe(false);
   expect(matches('/favicon.ico')).toBe(false);
+});
+
+test('the real matcher runs the proxy for every spelling of a path except the portal\'s own files', () => {
+  const matches = (url) => unstable_doesMiddlewareMatch({ config, url });
+  // Encoded, dotted, cased, doubled and suffixed spellings all reach the proxy,
+  // which then routes them or leaves them to the portal.
+  const checked = ['/billing/', '/%62illing', '/billing%2Fapi', '/Billing', '/billing/./api', '/billing/../hr', '/billing;x',
+    '/_next/../billing', '/_next/%2e%2e/billing', '/_nextx/billing', '/api/nav/', '/api/nav%2F', '/api/nav/../../billing',
+    '/api/navx', '/portal-bar.js/x', '/favicon.ico/x', '/api/sign-in', '/sign-in'];
+  for (const url of checked) expect([url, matches(url)]).toEqual([url, true]);
+  // Skipped by the matcher. None of these can reach a team app: only the proxy
+  // forwards to apps, so a skipped path is always served by the portal itself.
+  for (const url of ['//billing', '/_next/static/a.js', '/api/nav', '/portal-bar.js', '/favicon.ico']) {
+    expect([url, matches(url)]).toEqual([url, false]);
+  }
+});
+
+test('spellings that are not exactly an app path are left to the portal, never forwarded', async () => {
+  for (const path of ['/%62illing', '/Billing', '/billingx', '/billing%2Fapi']) {
+    const res = await proxy(req(path, signedIn(BOB, json)));
+    expect([path, res.headers.get('x-middleware-next')]).toEqual([path, '1']);
+  }
+  expect(accessFor).not.toHaveBeenCalled();
 });
 
 test('GET /api/nav: signed out gets Home only and no user', async () => {

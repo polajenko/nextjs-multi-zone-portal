@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { POST as signIn } from './api/sign-in/route.js';
 import { POST as signOut } from './api/sign-out/route.js';
 import SignIn, { dynamic, metadata } from './sign-in/page.jsx';
-import { verifyToken } from '../lib/jwt.js';
+import { sessionKey, verifyToken } from '../lib/jwt.js';
 import { CARRY_HASH_SCRIPT, carryHash } from '../lib/sign-in-script.js';
 
 const SECRET = 'a-test-secret-that-is-at-least-32-chars';
@@ -28,7 +28,7 @@ test('signing in sets the session cookie and goes to the deep link, query and #f
     expect(res.headers.get('cache-control')).toBe('no-store');
     const cookie = res.headers.get('set-cookie');
     expect(cookie).toMatch(/; Path=\/; HttpOnly; SameSite=Lax; Max-Age=3600$/);
-    expect(verifyToken(tokenIn(res), SECRET, { audience: 'portal-session' })).toEqual({ sub: 'bob', name: 'Bob', roles: ['billing'] });
+    expect(verifyToken(tokenIn(res), sessionKey(SECRET), { audience: 'portal-session' })).toEqual({ sub: 'bob', name: 'Bob', roles: ['billing'] });
   }
 });
 
@@ -132,23 +132,35 @@ test('the sign-in page says so when there are no demo users', async () => {
   errors.mockRestore();
 });
 
-test('carryHash adds the #fragment to each next field, once', () => {
-  document.body.innerHTML = '<input name="next" value="/support"><input name="next" value="/x#keep"><input name="other" value="/o">';
-  carryHash(document, '#T-101');
-  const values = [...document.querySelectorAll('input')].map((i) => i.value);
-  expect(values).toEqual(['/support#T-101', '/x#keep', '/o']);
-  for (const hash of ['', '#', undefined]) {
-    carryHash(document, hash);
-    expect(document.querySelector('input').value).toBe('/support#T-101');
+// Sends a form the way a browser does: a submit event, then reads its fields.
+function submit(form) {
+  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  return new FormData(form).get('next');
+}
+
+test('carryHash adds the #fragment to the next field when the form is sent, once', () => {
+  document.body.innerHTML = '<form id="a"><input name="next" value="/support"></form><form id="b"><input name="next" value="/x#keep"></form><form id="c"><input name="other"></form>';
+  const location = { hash: '#T-101' };
+  carryHash(document, location);
+  // Hydration can reset the value after load; the hash is added at send time anyway.
+  document.querySelector('#a input').value = '/support';
+  expect(submit(document.querySelector('#a'))).toBe('/support#T-101');
+  expect(submit(document.querySelector('#a'))).toBe('/support#T-101');
+  expect(submit(document.querySelector('#b'))).toBe('/x#keep');
+  expect(() => submit(document.querySelector('#c'))).not.toThrow();
+  for (const hash of ['', '#']) {
+    location.hash = hash;
+    document.querySelector('#a input').value = '/support';
+    expect(submit(document.querySelector('#a'))).toBe('/support');
   }
 });
 
 test('the served script runs on its own and carries the current location.hash', () => {
-  document.body.innerHTML = '<input name="next" value="/billing?status=overdue">';
+  document.body.innerHTML = '<form><input name="next" value="/billing?status=overdue"></form>';
   window.location.hash = '#top';
   try {
     new Function(CARRY_HASH_SCRIPT)();
-    expect(document.querySelector('input').value).toBe('/billing?status=overdue#top');
+    expect(submit(document.querySelector('form'))).toBe('/billing?status=overdue#top');
   } finally {
     window.location.hash = '';
   }

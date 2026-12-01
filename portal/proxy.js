@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { accessFor } from './lib/access.js';
-import { forwardPage, portalPage, wantsFullPage } from './lib/forward.js';
+import { forwardPage, htmlHeaders, portalPage, wantsFullPage } from './lib/forward.js';
 import { loadApps, matchApp } from './lib/registry.js';
 import { SESSION_COOKIE, appToken, headersForApp, readSession } from './lib/session.js';
 
@@ -48,10 +48,7 @@ export async function proxy(request) {
 
 function refuse(page, status, title, message) {
   if (!page) return NextResponse.json({ error: message }, { status });
-  return new NextResponse(portalPage(title, title, message), {
-    status,
-    headers: { 'content-type': 'text/html; charset=utf-8' },
-  });
+  return new NextResponse(portalPage(title, title, message), { status, headers: htmlHeaders() });
 }
 
 export const config = {

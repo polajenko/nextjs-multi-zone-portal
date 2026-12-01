@@ -4,11 +4,13 @@ import { getDb } from './db.js';
 // Runs the access hook (access/policy.js) safely and remembers each answer
 // briefly, so one page view (a page, its scripts, its API calls) checks once.
 //
-// Fails closed: if the hook throws, returns something that is not a list, or
-// the database is down, the answer is { ok: false } and the caller refuses
-// with "try again". A failure is never cached, so the next request retries.
+// Fails closed: if the hook throws, returns something that is not a list, the
+// database is down, or no answer comes within TIME_LIMIT_MS, the answer is
+// { ok: false } and the caller refuses with "try again". A failure is never
+// cached, so the next request retries.
 export const CACHE_TTL_MS = 60_000;
 export const CACHE_MAX = 1000;
+export const TIME_LIMIT_MS = 3000;
 
 const cache = new Map(); // key -> { expires, promise }
 
@@ -33,15 +35,32 @@ async function check(user, apps, { policy, db, log }) {
   }
 }
 
+// Whichever comes first: the check's answer, or { ok: false } after `ms`. A
+// check that never settles can't keep a request waiting past the limit.
+function withTimeLimit(answer, ms, log) {
+  let timer;
+  const late = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      log(`Access check took longer than ${ms} ms, refusing access.`);
+      resolve({ ok: false });
+    }, ms);
+  });
+  return Promise.race([answer, late]).finally(() => clearTimeout(timer));
+}
+
 // Returns { ok: true, apps } (the apps this user may open) or { ok: false }.
-// Never throws.
-export function accessFor(user, apps, { policy = allowedApps, db = getDb, log = console.error, now = Date.now() } = {}) {
+// Never throws, and answers within timeoutMs.
+export function accessFor(
+  user,
+  apps,
+  { policy = allowedApps, db = getDb, log = console.error, now = Date.now(), timeoutMs = TIME_LIMIT_MS } = {},
+) {
   const key = cacheKey(user, apps);
   const hit = cache.get(key);
   if (hit && hit.expires > now) return hit.promise;
   if (hit) cache.delete(key);
 
-  const promise = check(user, apps, { policy, db, log }).then((answer) => {
+  const promise = withTimeLimit(check(user, apps, { policy, db, log }), timeoutMs, log).then((answer) => {
     if (!answer.ok && cache.get(key)?.promise === promise) cache.delete(key);
     return answer;
   });
