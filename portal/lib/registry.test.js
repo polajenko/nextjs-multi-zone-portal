@@ -65,7 +65,7 @@ test('validateApps names each problem in plain words', () => {
   ]);
   const text = problems.join('\n');
   assert.match(text, /App 1 is not an object/);
-  assert.match(text, /App 2 has no id/);
+  assert.match(text, /App 2 needs an id like "billing"/);
   assert.match(text, /App 3 has no name/);
   assert.match(text, /App 4 needs a path/);
   assert.match(text, /App 5 needs a path/);
@@ -219,4 +219,12 @@ test('validateApps accepts optional roles as a list of names, and refuses anythi
   for (const roles of ['admin', [''], [1], null, {}]) {
     assert.match(validateApps([{ ...billing, roles }]).join('\n'), /App 1 has roles that are not a list of names/);
   }
+});
+
+test('validateApps refuses ids that are not simple names, and keeps "portal-session" for the portal', () => {
+  for (const id of ['Billing', 'bill ing', 'a/b', 7]) {
+    assert.match(validateApps([{ ...billing, id }]).join('\n'), /App 1 needs an id like "billing"/);
+  }
+  // An app id is the audience of its tokens; this one would make them work as a portal session.
+  assert.match(validateApps([{ ...billing, id: 'portal-session' }]).join('\n'), /App 1 uses the id "portal-session", which the portal keeps for itself/);
 });

@@ -60,8 +60,11 @@ test('isHttps sees https directly or behind a proxy', () => {
 test('crossSite is true only for a request another site started', () => {
   const r = (headers) => crossSite(new Request('http://p/', { headers: { host: 'localhost:3000', ...headers } }));
   expect(r({ 'sec-fetch-site': 'cross-site' })).toBe(true);
+  expect(r({ 'sec-fetch-site': 'same-site', origin: 'http://x.localhost:3000' })).toBe(true);
   expect(r({ 'sec-fetch-site': 'same-origin', origin: 'http://localhost:3000' })).toBe(false);
-  expect(r({})).toBe(false);
+  expect(r({ 'sec-fetch-site': 'none' })).toBe(false);
+  // Neither header: we can't tell where it came from, so it is refused.
+  expect(r({})).toBe(true);
   // Older browsers send no Sec-Fetch-Site, only an Origin.
   expect(r({ origin: 'https://evil.com' })).toBe(true);
   expect(r({ origin: 'http://localhost:3001' })).toBe(true);

@@ -181,6 +181,9 @@ The portal container doesn't even wait for team apps to start. It has no
 
 - `path` is where the app lives in the portal. It must match the app's `basePath`.
   `/api` and `/sign-in` belong to the portal.
+- `id` is a short name (lowercase letters, digits and dashes). It is also the
+  audience of the tokens the portal sends that app; `portal-session` is kept
+  for the portal.
 - `origin` is where the portal's server reaches the app on the container network.
 - `roles` (optional) is a list of role names. The example access hook lets
   users with one of them in; no `roles` means every signed-in user. See
@@ -324,8 +327,9 @@ development stand-in: there is no password. Choosing a user posts to
   sign-in page adds it to the form. The target must be a path on the portal;
   anything else (`//evil.com`, `https://…`, `/\evil.com`) goes to `/`.
 
-A sign-in or sign-out form posted from another site is refused (by
-`Sec-Fetch-Site`, or by an `Origin` that isn't the portal). The header shows
+A sign-in or sign-out post must come from the portal's own pages
+(`Sec-Fetch-Site: same-origin`, or for older browsers an `Origin` that names
+the portal's host); anything else is refused. The header shows
 "Sign in" or "Sign out (name)". Signing out deletes the cookie; it does not
 revoke the token, which stays valid until it expires. `compose.yaml` sets the
 same dev-only secret for the portal and every app.

@@ -27,17 +27,17 @@ export function isHttps(request) {
   return new URL(request.url).protocol === 'https:' || request.headers.get('x-forwarded-proto') === 'https';
 }
 
-// A form post from another site is refused, so a page elsewhere can't sign a
-// visitor in as someone else, or out. Newer browsers say so in Sec-Fetch-Site;
-// older ones send an Origin that differs from the portal's host (or "null").
+// A form post must come from the portal's own pages, so a page elsewhere
+// (even a sister subdomain) can't sign a visitor in as someone else, or out.
+// Newer browsers say where a request came from in Sec-Fetch-Site; without it,
+// the Origin must name the portal's host. Anything else is refused.
 export function crossSite(request) {
-  if (request.headers.get('sec-fetch-site') === 'cross-site') return true;
-  const origin = request.headers.get('origin');
-  if (origin === null) return false;
+  const site = request.headers.get('sec-fetch-site');
+  if (site !== null) return site !== 'same-origin' && site !== 'none';
   try {
-    return new URL(origin).host !== request.headers.get('host');
+    return new URL(request.headers.get('origin')).host !== request.headers.get('host');
   } catch {
-    return true;
+    return true; // no Origin, or "null"
   }
 }
 

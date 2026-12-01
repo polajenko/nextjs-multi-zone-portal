@@ -16,6 +16,9 @@ export function registryFile(env = process.env) {
 
 // Paths the portal keeps for itself, so no team app can take them over.
 const RESERVED_PATHS = new Set(['/api', '/sign-in']);
+// An app id becomes the audience of that app's tokens, so it may never be the
+// audience of the portal's own session token (see lib/jwt.js).
+const RESERVED_IDS = new Set(['portal-session']);
 
 function isOrigin(value) {
   try {
@@ -38,7 +41,9 @@ export function validateApps(apps) {
   apps.forEach((app, n) => {
     const where = `App ${n + 1}`;
     if (!app || typeof app !== 'object') return problems.push(`${where} is not an object.`);
-    if (typeof app.id !== 'string' || app.id === '') problems.push(`${where} has no id.`);
+    if (typeof app.id !== 'string' || !/^[a-z0-9-]+$/.test(app.id)) {
+      problems.push(`${where} needs an id like "billing" (lowercase letters, digits and dashes).`);
+    } else if (RESERVED_IDS.has(app.id)) problems.push(`${where} uses the id "${app.id}", which the portal keeps for itself.`);
     else unique(where, 'id', app.id);
     if (typeof app.name !== 'string' || app.name === '') problems.push(`${where} has no name.`);
     if (typeof app.path !== 'string' || !/^\/[a-z0-9-]+$/.test(app.path)) {

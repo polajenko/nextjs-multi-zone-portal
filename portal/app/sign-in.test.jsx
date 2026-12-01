@@ -15,8 +15,9 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
+// As a browser sends it from the portal's own sign-in page.
 const post = (fields, headers = {}, url = 'http://localhost:3000/api/sign-in') =>
-  new Request(url, { method: 'POST', body: new URLSearchParams(fields), headers });
+  new Request(url, { method: 'POST', body: new URLSearchParams(fields), headers: { 'sec-fetch-site': 'same-origin', ...headers } });
 const tokenIn = (res) => /^portal_session=([^;]*)/.exec(res.headers.get('set-cookie'))[1];
 
 test('signing in sets the session cookie and goes to the deep link, query and #fragment kept', async () => {
@@ -62,22 +63,30 @@ test('sign-in refuses with a clear 503 when the secret is missing or short', asy
 });
 
 test('a sign-in form posted from another site is refused, also from browsers without Sec-Fetch-Site', async () => {
-  for (const headers of [{ 'sec-fetch-site': 'cross-site' }, { origin: 'https://evil.com', host: 'localhost:3000' }, { origin: 'null', host: 'localhost:3000' }]) {
-    const res = await signIn(post({ user: 'alice', next: '/' }, headers));
+  const cases = [
+    { 'sec-fetch-site': 'cross-site' },
+    { 'sec-fetch-site': 'same-site' },
+    { 'sec-fetch-site': undefined, origin: 'https://evil.com', host: 'localhost:3000' },
+    { 'sec-fetch-site': undefined, origin: 'null', host: 'localhost:3000' },
+    { 'sec-fetch-site': undefined },
+  ];
+  for (const headers of cases) {
+    if (headers['sec-fetch-site'] === undefined) delete headers['sec-fetch-site'];
+    const res = await signIn(new Request('http://localhost:3000/api/sign-in', { method: 'POST', body: new URLSearchParams({ user: 'alice', next: '/' }), headers }));
     expect(res.status).toBe(403);
     expect(res.headers.has('set-cookie')).toBe(false);
   }
-  const same = await signIn(post({ user: 'alice', next: '/' }, { origin: 'http://localhost:3000', host: 'localhost:3000' }));
-  expect(same.status).toBe(303);
+  const old = new Request('http://localhost:3000/api/sign-in', { method: 'POST', body: new URLSearchParams({ user: 'alice', next: '/' }), headers: { origin: 'http://localhost:3000', host: 'localhost:3000' } });
+  expect((await signIn(old)).status).toBe(303);
 });
 
 test('a sign-in that is not a form is refused with 400', async () => {
-  const res = await signIn(new Request('http://localhost:3000/api/sign-in', { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } }));
+  const res = await signIn(new Request('http://localhost:3000/api/sign-in', { method: 'POST', body: '{}', headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' } }));
   expect(res.status).toBe(400);
 });
 
 test('signing out clears the cookie and goes home; another site cannot sign you out', async () => {
-  const res = signOut(new Request('http://localhost:3000/api/sign-out', { method: 'POST' }));
+  const res = signOut(new Request('http://localhost:3000/api/sign-out', { method: 'POST', headers: { 'sec-fetch-site': 'same-origin' } }));
   expect(res.status).toBe(303);
   expect(res.headers.get('location')).toBe('/');
   expect(res.headers.get('set-cookie')).toBe('portal_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
