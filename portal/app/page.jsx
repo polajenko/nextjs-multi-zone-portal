@@ -1,7 +1,7 @@
 import { Suspense } from 'react';
 import { loadApps, widgetUrl } from '../lib/registry.js';
 import { fetchWidget } from '../lib/widgets.js';
-import Tile from './Tile.js';
+import Tile from './Tile.jsx';
 
 // Built on every request: widgets show live data from each team app.
 export const dynamic = 'force-dynamic';

@@ -61,31 +61,51 @@ test('getDb builds a real MongoClient when none is injected', async () => {
   await assert.rejects(getDb({ url: 'mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=200' }));
 });
 
-function fakeCollection(count) {
+function fakeCollection(count, bulkWriteError) {
   const writes = [];
+  const indexes = [];
   return {
     writes,
+    indexes,
     async countDocuments() {
       return count;
     },
-    async bulkWrite(ops) {
-      writes.push(ops);
+    async createIndex(spec, options) {
+      indexes.push([spec, options]);
+    },
+    async bulkWrite(ops, options) {
+      if (bulkWriteError) throw bulkWriteError;
+      writes.push([ops, options]);
       return { upsertedCount: ops.length };
     },
   };
 }
 
-test('seedIfEmpty upserts every document keyed on the given field', async () => {
+test('seedIfEmpty makes the key unique, then upserts every document keyed on it', async () => {
   const col = fakeCollection(0);
   const inserted = await seedIfEmpty(col, [{ id: 'a', v: 1 }, { id: 'b', v: 2 }], 'id');
   assert.equal(inserted, 2);
-  assert.deepEqual(col.writes[0][0], {
+  assert.deepEqual(col.indexes, [[{ id: 1 }, { unique: true }]]);
+  const [ops, options] = col.writes[0];
+  assert.deepEqual(ops[0], {
     updateOne: { filter: { id: 'a' }, update: { $setOnInsert: { id: 'a', v: 1 } }, upsert: true },
   });
+  assert.deepEqual(options, { ordered: false });
 });
 
 test('seedIfEmpty leaves a collection that already has data alone', async () => {
   const col = fakeCollection(3);
   assert.equal(await seedIfEmpty(col, [{ id: 'a' }], 'id'), 0);
   assert.equal(col.writes.length, 0);
+  assert.equal(col.indexes.length, 0);
+});
+
+test('seedIfEmpty treats a duplicate key as another request having seeded first', async () => {
+  const duplicate = Object.assign(new Error('E11000 duplicate key'), { code: 11000 });
+  assert.equal(await seedIfEmpty(fakeCollection(0, duplicate), [{ id: 'a' }], 'id'), 0);
+});
+
+test('seedIfEmpty passes on any other write failure', async () => {
+  const other = Object.assign(new Error('not primary'), { code: 10107 });
+  await assert.rejects(seedIfEmpty(fakeCollection(0, other), [{ id: 'a' }], 'id'), /not primary/);
 });

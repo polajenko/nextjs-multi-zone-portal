@@ -6,40 +6,69 @@ export function wantsFullPage(method, headers) {
   return method === 'GET' && (headers.get('accept') ?? '').includes('text/html') && !headers.has('rsc');
 }
 
-// Adds the portal bar script just before </head>. Pages without a head are left alone.
-export function injectBar(html) {
-  const at = html.indexOf('</head>');
-  return at === -1 ? html : `${html.slice(0, at)}${BAR_TAG}${html.slice(at)}`;
+// Headers that describe one network hop, not the request itself. Forwarding
+// them breaks fetch (it refuses some) or leaks the app's connection details.
+const HOP_BY_HOP = ['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'expect'];
+
+export function withoutHopByHop(source) {
+  const headers = new Headers(source);
+  const named = (headers.get('connection') ?? '').split(',').map((h) => h.trim().toLowerCase());
+  for (const name of [...HOP_BY_HOP, ...named]) if (name) headers.delete(name);
+  return headers;
+}
+
+// How far into a page to look for </head>. Past this the page streams on untouched.
+const HEAD_SEARCH_LIMIT = 256 * 1024;
+const MARKER = '</head>';
+
+// A stream step that adds the portal bar tag before the first </head>, without
+// holding the page in memory: text passes on as it arrives, keeping only the
+// last few characters in case </head> is split across two chunks.
+export function injectBarStream(limit = HEAD_SEARCH_LIMIT) {
+  let done = false;
+  let carry = '';
+  let seen = 0;
+  return new TransformStream({
+    transform(chunk, controller) {
+      if (done) return controller.enqueue(chunk);
+      const text = carry + chunk;
+      seen += chunk.length;
+      const at = text.indexOf(MARKER);
+      if (at !== -1) {
+        done = true;
+        controller.enqueue(`${text.slice(0, at)}${BAR_TAG}${text.slice(at)}`);
+      } else if (seen >= limit) {
+        done = true;
+        controller.enqueue(text);
+      } else {
+        const keep = MARKER.length - 1;
+        controller.enqueue(text.slice(0, -keep));
+        carry = text.slice(-keep);
+      }
+    },
+    flush(controller) {
+      if (!done && carry) controller.enqueue(carry);
+    },
+  });
 }
 
 // Fetches a full page from a team app and adds the portal bar on the way through.
-// Everything the app sends (status, cookies, redirects) passes through unchanged.
-// Never throws: an app that is down, hangs or breaks mid-answer gets a plain
-// "not available" page, and the portal itself carries on.
+// Status, cookies and redirects pass through. Never throws: an app that is down
+// or does not start answering in time gets a plain "not available" page. If an
+// app fails after it has started answering, only that page's stream breaks.
 export async function forwardPage(request, target, { fetchImpl = fetch, log = console.error, timeoutMs = 10000 } = {}) {
-  const headers = new Headers(request.headers);
+  const headers = withoutHopByHop(request.headers);
   headers.delete('host');
   headers.delete('accept-encoding'); // ask for plain text so the HTML can be edited
   headers.set('x-forwarded-host', request.headers.get('host') ?? '');
 
+  // The time limit covers waiting for the app to start answering, not the
+  // whole download, so a slow but working page is never cut off halfway.
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(new DOMException('timed out', 'TimeoutError')), timeoutMs);
+  let upstream;
   try {
-    const upstream = await fetchImpl(target, {
-      method: 'GET',
-      headers,
-      redirect: 'manual',
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-
-    const out = new Headers(upstream.headers);
-    out.delete('content-length');
-    out.delete('content-encoding');
-    // A redirect to the app's internal address must point back through the portal.
-    const location = out.get('location');
-    if (location?.startsWith(target.origin)) out.set('location', location.slice(target.origin.length) || '/');
-
-    const isHtml = (out.get('content-type') ?? '').includes('text/html');
-    const body = isHtml ? injectBar(await upstream.text()) : upstream.body;
-    return new Response(body, { status: upstream.status, headers: out });
+    upstream = await fetchImpl(target, { method: 'GET', headers, redirect: 'manual', signal: abort.signal });
   } catch (err) {
     const timedOut = err?.name === 'TimeoutError';
     log(`Portal: ${target.origin} ${timedOut ? 'took too long to answer' : 'could not be reached'}:`, err?.message);
@@ -47,7 +76,29 @@ export async function forwardPage(request, target, { fetchImpl = fetch, log = co
       status: timedOut ? 504 : 502,
       headers: { 'content-type': 'text/html; charset=utf-8' },
     });
+  } finally {
+    clearTimeout(timer);
   }
+
+  const out = withoutHopByHop(upstream.headers);
+  out.delete('content-length');
+  out.delete('content-encoding');
+  // A redirect to the app's internal address must point back through the portal.
+  const location = out.get('location');
+  if (location) {
+    const url = new URL(location, target);
+    if (url.origin === target.origin) out.set('location', `${url.pathname}${url.search}${url.hash}`);
+  }
+
+  const isHtml = (out.get('content-type') ?? '').includes('text/html');
+  const body =
+    isHtml && upstream.body
+      ? upstream.body
+          .pipeThrough(new TextDecoderStream())
+          .pipeThrough(injectBarStream())
+          .pipeThrough(new TextEncoderStream())
+      : upstream.body;
+  return new Response(body, { status: upstream.status, headers: out });
 }
 
 function unavailablePage(timedOut) {

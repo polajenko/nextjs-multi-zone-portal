@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { fetchList } from '../lib/api.js';
 import { BASE_PATH } from '../lib/base.js';
 
 // Rendered in the browser: it fetches JSON from this app's own server-side API.
@@ -10,14 +11,14 @@ export default function SupportPage() {
   const [showClosed, setShowClosed] = useState(false);
 
   useEffect(() => {
-    fetch(`${BASE_PATH}/api/tickets`)
-      .then(async (res) => {
-        const body = await res.json();
-        if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
-        setTickets(body);
-      })
-      .catch((err) => setError(err.message));
+    fetchList(`${BASE_PATH}/api/tickets`).then(setTickets, (err) => setError(err.message));
   }, []);
+
+  // Widget links point at a ticket (#T-101). The rows only exist once loaded,
+  // so the browser can't jump there by itself.
+  useEffect(() => {
+    if (tickets && window.location.hash) document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
+  }, [tickets]);
 
   const shown = tickets?.filter((t) => showClosed || t.status === 'open') ?? [];
 

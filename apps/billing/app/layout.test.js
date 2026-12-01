@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import RootLayout, { metadata } from './layout.js';
+import RootLayout, { metadata } from './layout.jsx';
 
 test('the layout renders only this app\'s page, with no host navigation', () => {
   const html = RootLayout({ children: 'page body' });

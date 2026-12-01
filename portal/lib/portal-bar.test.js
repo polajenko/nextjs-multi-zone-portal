@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test, vi } from 'vitest';
-import { BAR_SRC, BAR_TAG, barScript, mountPortalBar } from './portal-bar.js';
+import { BAR_SCRIPT, BAR_SRC, BAR_TAG, mountPortalBar } from './portal-bar.js';
 
 const links = [
   { name: 'Home', href: '/' },
@@ -66,12 +66,12 @@ test('when the menu cannot load, the bar still offers a way home', async () => {
   expect(nav.textContent).toContain('Menu unavailable right now.');
 });
 
-test('barScript is a self-contained script that mounts the bar when the browser runs it', async () => {
+test('BAR_SCRIPT is a self-contained script that mounts the bar when the browser runs it', async () => {
   const fetch = ok(links);
   vi.stubGlobal('fetch', fetch);
   try {
     // Runs the served text the way a browser would: as a plain script, with no imports.
-    new Function(barScript())();
+    new Function(BAR_SCRIPT)();
     await vi.waitFor(() => expect(barLinks()).toHaveLength(3));
   } finally {
     vi.unstubAllGlobals();

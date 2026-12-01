@@ -8,10 +8,10 @@ vi.mock('../lib/widgets.js', async (importOriginal) => ({ ...(await importOrigin
 
 const { loadApps } = await import('../lib/registry.js');
 const { fetchWidget } = await import('../lib/widgets.js');
-const { default: Home, WidgetTile, dynamic } = await import('./page.js');
-const { default: Tile } = await import('./Tile.js');
-const { default: RootLayout, metadata } = await import('./layout.js');
-const { default: PortalError } = await import('./error.js');
+const { default: Home, WidgetTile, dynamic } = await import('./page.jsx');
+const { default: Tile } = await import('./Tile.jsx');
+const { default: RootLayout, metadata } = await import('./layout.jsx');
+const { default: PortalError } = await import('./error.jsx');
 
 const billing = { id: 'billing', name: 'Billing', path: '/billing', origin: 'http://billing:3000' };
 const hr = { id: 'hr', name: 'People', path: '/hr', origin: 'http://hr:3000' };
@@ -80,6 +80,12 @@ test('Tile draws a list, with and without links', () => {
   expect(screen.getByText('Plain item').tagName).toBe('LI');
   // No link in the widget: the title falls back to the app's own path.
   expect(screen.getByRole('link', { name: 'Urgent' }).getAttribute('href')).toBe('/billing');
+});
+
+test('Tile draws items that share a label without mixing them up', () => {
+  const widget = { title: 'T', kind: 'list', items: [{ label: 'Same' }, { label: 'Same' }] };
+  render(<Tile app={billing} result={{ ok: true, widget }} />);
+  expect(screen.getAllByText('Same')).toHaveLength(2);
 });
 
 test('Tile shows the widget empty message, or a default one', () => {

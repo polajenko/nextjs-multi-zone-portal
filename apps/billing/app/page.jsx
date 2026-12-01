@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { fetchList } from '../lib/api.js';
 import { BASE_PATH } from '../lib/base.js';
 import { formatDollars } from '../lib/format.js';
 
@@ -16,13 +17,7 @@ export default function BillingPage() {
     const fromUrl = new URLSearchParams(window.location.search).get('status');
     if (STATUSES.includes(fromUrl)) setStatus(fromUrl);
 
-    fetch(`${BASE_PATH}/api/invoices`)
-      .then(async (res) => {
-        const body = await res.json();
-        if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
-        setInvoices(body);
-      })
-      .catch((err) => setError(err.message));
+    fetchList(`${BASE_PATH}/api/invoices`).then(setInvoices, (err) => setError(err.message));
   }, []);
 
   const shown = invoices?.filter((i) => status === 'all' || i.status === status) ?? [];

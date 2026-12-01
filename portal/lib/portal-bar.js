@@ -2,7 +2,7 @@
 // including team app pages, where the proxy adds a <script> tag for it. Team apps
 // never reference it.
 //
-// mountPortalBar is sent to the browser as source text (see barScript), so it
+// mountPortalBar is sent to the browser as source text (see BAR_SCRIPT), so it
 // must be self-contained: no imports and no outside variables.
 export function mountPortalBar({ document, fetch, pathname }) {
   if (document.getElementById('portal-bar')) return Promise.resolve(false);
@@ -31,9 +31,11 @@ export function mountPortalBar({ document, fetch, pathname }) {
   const isCurrent = (href) =>
     href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
 
-  return fetch('/api/nav')
-    .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
-    .then((links) => {
+  return (async () => {
+    try {
+      const res = await fetch('/api/nav');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const links = await res.json();
       nav.textContent = '';
       for (const link of links) {
         const a = document.createElement('a');
@@ -43,17 +45,16 @@ export function mountPortalBar({ document, fetch, pathname }) {
         nav.append(a);
       }
       return true;
-    })
-    .catch(() => {
+    } catch {
       nav.innerHTML = '<a href="/">Home</a><span class="muted">Menu unavailable right now.</span>';
       return false;
-    });
+    }
+  })();
 }
 
-// The script the browser downloads from /portal-bar.js.
-export function barScript() {
-  return `(${mountPortalBar.toString()})({ document, fetch: window.fetch.bind(window), pathname: location.pathname });\n`;
-}
+// The script the browser downloads from /portal-bar.js. Built once: it only
+// changes when the portal itself is redeployed.
+export const BAR_SCRIPT = `(${mountPortalBar.toString()})({ document, fetch: window.fetch.bind(window), pathname: location.pathname });\n`;
 
 // The tag the proxy adds to team app pages, and the portal adds to its own.
 export const BAR_SRC = '/portal-bar.js';

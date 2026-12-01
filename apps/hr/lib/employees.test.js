@@ -25,6 +25,7 @@ test('listEmployees seeds the collection, hides _id and sorts by name', async ()
       seen.name = name;
       return {
         countDocuments: async () => 0,
+        createIndex: async () => {},
         bulkWrite: async (ops) => ((seen.seeded = ops.length), { upsertedCount: ops.length }),
         find(filter, options) {
           seen.find = { filter, options };

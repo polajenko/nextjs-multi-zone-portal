@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { forwardPage, injectBar, wantsFullPage } from './forward.js';
+import { forwardPage, injectBarStream, wantsFullPage, withoutHopByHop } from './forward.js';
 import { BAR_TAG } from './portal-bar.js';
 
 const h = (obj) => new Headers(obj);
@@ -13,14 +13,54 @@ test('wantsFullPage is true only for a browser page load', () => {
   expect(wantsFullPage('GET', h({ accept: 'text/html', rsc: '1' }))).toBe(false);
 });
 
-test('injectBar adds the script tag just before </head>', () => {
-  expect(injectBar('<html><head><title>x</title></head><body></body></html>')).toBe(
-    `<html><head><title>x</title>${BAR_TAG}</head><body></body></html>`,
+test('withoutHopByHop drops connection-level headers, including ones named in Connection', () => {
+  const out = withoutHopByHop(
+    h({ connection: 'keep-alive, X-Secret-Hop', 'keep-alive': 'timeout=5', 'x-secret-hop': '1', upgrade: 'h2c', te: 'trailers', cookie: 'a=1' }),
+  );
+  expect([...out.keys()]).toEqual(['cookie']);
+});
+
+test('withoutHopByHop keeps everything when there is no Connection header', () => {
+  expect([...withoutHopByHop(h({ accept: 'x' })).keys()]).toEqual(['accept']);
+});
+
+// Runs text chunks through the injector and returns what comes out.
+async function inject(chunks, limit) {
+  const out = new ReadableStream({
+    start(c) {
+      chunks.forEach((chunk) => c.enqueue(chunk));
+      c.close();
+    },
+  }).pipeThrough(injectBarStream(limit));
+  let text = '';
+  for await (const part of out) text += part;
+  return text;
+}
+
+test('injectBarStream adds the tag just before </head>', async () => {
+  expect(await inject(['<html><head><title>x</title></head><body>hi</body></html>'])).toBe(
+    `<html><head><title>x</title>${BAR_TAG}</head><body>hi</body></html>`,
   );
 });
 
-test('injectBar leaves a page without a head alone', () => {
-  expect(injectBar('just text')).toBe('just text');
+test('injectBarStream finds </head> split across two chunks', async () => {
+  expect(await inject(['<head><title>x</title></he', 'ad><body>hi</body>'])).toBe(
+    `<head><title>x</title>${BAR_TAG}</head><body>hi</body>`,
+  );
+});
+
+test('injectBarStream adds the tag only once and passes later chunks straight on', async () => {
+  expect(await inject(['<head></head>', '<p></head></p>'])).toBe(`<head>${BAR_TAG}</head><p></head></p>`);
+});
+
+test('injectBarStream leaves a page without a head unchanged, including short pages', async () => {
+  expect(await inject(['just ', 'text'])).toBe('just text');
+  expect(await inject(['ab'])).toBe('ab');
+  expect(await inject([])).toBe('');
+});
+
+test('injectBarStream stops looking after the limit and streams the rest unchanged', async () => {
+  expect(await inject(['0123456789', 'abcdefghij', '</head>'], 15)).toBe('0123456789abcdefghij</head>');
 });
 
 function request(headers = {}) {
@@ -32,14 +72,11 @@ function request(headers = {}) {
 const target = new URL('http://billing:3000/billing?status=paid');
 
 test('forwardPage fetches the page from the app and adds the portal bar', async () => {
-  const fetchImpl = vi.fn(
-    async () =>
-      new Response('<html><head></head><body>hi</body></html>', {
-        status: 200,
-        headers: { 'content-type': 'text/html; charset=utf-8', 'content-length': '40', 'set-cookie': 's=2' },
-      }),
-  );
-  const res = await forwardPage(request(), target, { fetchImpl });
+  const upstreamHeaders = new Headers({ 'content-type': 'text/html; charset=utf-8', 'content-length': '40', connection: 'keep-alive' });
+  upstreamHeaders.append('set-cookie', 's=2');
+  upstreamHeaders.append('set-cookie', 't=3');
+  const fetchImpl = vi.fn(async () => new Response('<html><head></head><body>hi</body></html>', { status: 200, headers: upstreamHeaders }));
+  const res = await forwardPage(request({ 'keep-alive': 'timeout=5' }), target, { fetchImpl });
   const [url, init] = fetchImpl.mock.calls[0];
   expect(url).toBe(target);
   expect(init.redirect).toBe('manual');
@@ -47,10 +84,12 @@ test('forwardPage fetches the page from the app and adds the portal bar', async 
   expect(init.headers.get('x-forwarded-host')).toBe('localhost:3000');
   expect(init.headers.has('host')).toBe(false);
   expect(init.headers.has('accept-encoding')).toBe(false);
+  expect(init.headers.has('keep-alive')).toBe(false);
   expect(res.status).toBe(200);
-  expect(res.headers.get('set-cookie')).toBe('s=2');
+  expect(res.headers.getSetCookie()).toEqual(['s=2', 't=3']);
   expect(res.headers.has('content-length')).toBe(false);
-  expect(await res.text()).toContain(`${BAR_TAG}</head>`);
+  expect(res.headers.has('connection')).toBe(false);
+  expect(await res.text()).toBe(`<html><head>${BAR_TAG}</head><body>hi</body></html>`);
 });
 
 test('forwardPage passes a non-HTML answer through untouched', async () => {
@@ -67,15 +106,23 @@ test('forwardPage treats an answer with no content type as not HTML', async () =
   expect(await res.text()).toBe('</head>');
 });
 
+test('forwardPage handles an HTML answer with no body', async () => {
+  const fetchImpl = async () => new Response(null, { status: 204, headers: { 'content-type': 'text/html' } });
+  const res = await forwardPage(request(), target, { fetchImpl });
+  expect(res.status).toBe(204);
+  expect(await res.text()).toBe('');
+});
+
 test('forwardPage points a redirect to the app\'s internal address back through the portal', async () => {
   const redirect = (location) => async () => new Response(null, { status: 307, headers: { location } });
-  let res = await forwardPage(request(), target, { fetchImpl: redirect('http://billing:3000/billing/login') });
-  expect(res.status).toBe(307);
-  expect(res.headers.get('location')).toBe('/billing/login');
-  res = await forwardPage(request(), target, { fetchImpl: redirect('http://billing:3000') });
-  expect(res.headers.get('location')).toBe('/');
-  res = await forwardPage(request(), target, { fetchImpl: redirect('https://login.example.com/x') });
-  expect(res.headers.get('location')).toBe('https://login.example.com/x');
+  const locationAfter = async (location) =>
+    (await forwardPage(request(), target, { fetchImpl: redirect(location) })).headers.get('location');
+  expect(await locationAfter('http://billing:3000/billing/login?next=%2F#top')).toBe('/billing/login?next=%2F#top');
+  expect(await locationAfter('http://billing:3000')).toBe('/');
+  expect(await locationAfter('/billing/relative')).toBe('/billing/relative');
+  // Only the exact internal origin is rewritten, not one that merely starts the same.
+  expect(await locationAfter('http://billing:30001/x')).toBe('http://billing:30001/x');
+  expect(await locationAfter('https://login.example.com/x')).toBe('https://login.example.com/x');
 });
 
 test('forwardPage sends an empty forwarded host when the request has none', async () => {
@@ -96,11 +143,12 @@ test('forwardPage shows a plain 502 page with the portal bar when the app is dow
   expect(res.headers.get('content-type')).toMatch(/text\/html/);
   const html = await res.text();
   expect(html).toContain("This app isn't available right now");
+  expect(html).toContain('It could not be reached.');
   expect(html).toContain(BAR_TAG);
   expect(log).toHaveBeenCalledWith('Portal: http://billing:3000 could not be reached:', 'fetch failed');
 });
 
-test('forwardPage gives up on an app that hangs and shows a 504 page', async () => {
+test('forwardPage gives up on an app that does not start answering and shows a 504 page', async () => {
   const log = vi.fn();
   // Never answers; only the abort signal ends the wait.
   const fetchImpl = (url, { signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
@@ -110,18 +158,38 @@ test('forwardPage gives up on an app that hangs and shows a 504 page', async () 
   expect(log.mock.calls[0][0]).toBe('Portal: http://billing:3000 took too long to answer:');
 });
 
-test('forwardPage shows the unavailable page when the app breaks halfway through its answer', async () => {
-  const log = vi.fn();
-  const fetchImpl = async () => ({
-    headers: new Headers({ 'content-type': 'text/html' }),
-    status: 200,
-    text: async () => {
-      throw new TypeError('terminated');
-    },
-  });
-  const res = await forwardPage(request(), target, { fetchImpl, log });
-  expect(res.status).toBe(502);
-  expect(await res.text()).toContain('It could not be reached.');
+test('forwardPage does not cut off a slow download once the app has started answering', async () => {
+  let signal;
+  const fetchImpl = async (url, init) => {
+    signal = init.signal;
+    const body = new ReadableStream({
+      async start(c) {
+        c.enqueue(new TextEncoder().encode('part one, '));
+        await new Promise((r) => setTimeout(r, 80)); // longer than the time limit
+        c.enqueue(new TextEncoder().encode('part two'));
+        c.close();
+      },
+    });
+    return new Response(body, { headers: { 'content-type': 'text/csv' } });
+  };
+  const res = await forwardPage(request(), target, { fetchImpl, timeoutMs: 20 });
+  expect(await res.text()).toBe('part one, part two');
+  expect(signal.aborted).toBe(false);
+});
+
+test('forwardPage lets a page that breaks halfway end that page only, without throwing', async () => {
+  const fetchImpl = async () => {
+    const body = new ReadableStream({
+      start(c) {
+        c.enqueue(new TextEncoder().encode('<html><head></head><body>start'));
+        c.error(new TypeError('terminated'));
+      },
+    });
+    return new Response(body, { headers: { 'content-type': 'text/html' } });
+  };
+  const res = await forwardPage(request(), target, { fetchImpl, log: () => {} });
+  expect(res.status).toBe(200);
+  await expect(res.text()).rejects.toThrow('terminated');
 });
 
 test('forwardPage survives a failure that is not an Error object', async () => {

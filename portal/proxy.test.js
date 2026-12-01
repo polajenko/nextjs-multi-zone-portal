@@ -1,3 +1,4 @@
+import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server';
 import { NextRequest } from 'next/server';
 import { afterEach, expect, test, vi } from 'vitest';
 
@@ -43,14 +44,15 @@ test('an app removed from the registry stops being routed on the next request', 
   expect(proxy(req('/billing')).headers.get('x-middleware-next')).toBe('1');
 });
 
-test('the matcher skips the portal\'s own files, menu script and nav API', () => {
-  const pattern = new RegExp(`^${config.matcher[0]}$`);
-  expect(pattern.test('/billing')).toBe(true);
-  expect(pattern.test('/billing/_next/static/a.js')).toBe(true);
-  expect(pattern.test('/_next/static/a.js')).toBe(false);
-  expect(pattern.test('/api/nav')).toBe(false);
-  expect(pattern.test('/portal-bar.js')).toBe(false);
-  expect(pattern.test('/favicon.ico')).toBe(false);
+test('the matcher (checked by Next itself) skips the portal\'s own files, menu script and nav API', () => {
+  const matches = (url) => unstable_doesMiddlewareMatch({ config, url });
+  expect(matches('/billing')).toBe(true);
+  expect(matches('/billing/_next/static/a.js')).toBe(true);
+  expect(matches('/hr/api/widget?x=1')).toBe(true);
+  expect(matches('/_next/static/a.js')).toBe(false);
+  expect(matches('/api/nav')).toBe(false);
+  expect(matches('/portal-bar.js')).toBe(false);
+  expect(matches('/favicon.ico')).toBe(false);
 });
 
 test('GET /api/nav returns Home plus every registered app', async () => {
@@ -64,5 +66,6 @@ test('GET /api/nav returns Home plus every registered app', async () => {
 test('GET /portal-bar.js serves the menu script as JavaScript', async () => {
   const res = barGET();
   expect(res.headers.get('content-type')).toBe('text/javascript; charset=utf-8');
+  expect(res.headers.get('cache-control')).toBe('public, max-age=300');
   expect(await res.text()).toContain('portal-bar');
 });

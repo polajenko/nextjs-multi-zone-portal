@@ -169,3 +169,43 @@ test('navFor puts Home first, then each app', () => {
 test('widgetUrl points at the app widget endpoint inside the container network', () => {
   assert.equal(widgetUrl(hr), 'http://hr:3000/hr/api/widget');
 });
+
+test('validateApps keeps /api for the portal and checks origins with a real URL parser', () => {
+  const text = validateApps([
+    { ...billing, id: 'a', path: '/api' },
+    { ...billing, id: 'b', path: '/b', origin: 'http://bad host:3000' },
+    { ...billing, id: 'c', path: '/c', origin: 'http://billing:3000?x=1' },
+    { ...billing, id: 'd', path: '/d', origin: 42 },
+    { ...billing, id: 'e', path: '/e', origin: 'https://billing.internal' },
+  ]).join('\n');
+  assert.match(text, /App 1 uses "\/api", which the portal keeps for itself/);
+  assert.match(text, /App 2 needs an origin/);
+  assert.match(text, /App 3 needs an origin/);
+  assert.match(text, /App 4 needs an origin/);
+  assert.doesNotMatch(text, /App 5/);
+});
+
+test('loadApps reports a broken file once, not on every request', () => {
+  const file = tempRegistry([billing]);
+  loadApps({ file });
+  rewrite(file, '[oops');
+  const logged = [];
+  const log = (...a) => logged.push(a.join(' '));
+  let reads = 0;
+  const fsImpl = { statSync: fs.statSync, readFileSync: (...args) => (reads++, fs.readFileSync(...args)) };
+  for (let i = 0; i < 5; i++) assert.deepEqual(loadApps({ file, fsImpl, log }), [billing]);
+  assert.equal(logged.length, 1);
+  assert.equal(reads, 1);
+  // Fixing the file is picked up and clears the remembered problem.
+  rewrite(file, [billing, hr], 20);
+  assert.equal(loadApps({ file, log }).length, 2);
+  rewrite(file, '[oops again', 30);
+  loadApps({ file, log });
+  assert.equal(logged.length, 2);
+});
+
+test('loadApps reports a missing file once, not on every request', () => {
+  const logged = [];
+  for (let i = 0; i < 3; i++) loadApps({ file: '/no/such/apps.json', log: (...a) => logged.push(a) });
+  assert.equal(logged.length, 1);
+});

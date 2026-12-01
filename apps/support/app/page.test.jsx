@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import SupportPage from './page.js';
+import SupportPage from './page.jsx';
 
 const rows = [
   { id: 'T-1', title: 'Login broken', priority: 'urgent', status: 'open' },
@@ -9,7 +9,10 @@ const rows = [
 ];
 
 function stubFetch(status, body) {
-  const fetchMock = vi.fn(async () => ({ ok: status < 300, status, json: async () => body }));
+  // A real Response, so the page sees exactly what fetch() would give it.
+  const fetchMock = vi.fn(async () =>
+    typeof body === 'string' ? new Response(body, { status }) : Response.json(body, { status }),
+  );
   vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
 }
@@ -60,8 +63,37 @@ test('shows the API error message when the server cannot reach Mongo', async () 
   expect(await screen.findByText(/Could not reach the database/)).toBeTruthy();
 });
 
-test('falls back to the HTTP status when the error has no message', async () => {
-  stubFetch(500, {});
+test('explains a plain-text error page from the server instead of failing to parse it', async () => {
+  stubFetch(500, 'Internal Server Error');
   render(<SupportPage />);
-  expect(await screen.findByText('HTTP 500')).toBeTruthy();
+  expect(await screen.findByText('The server answered with an error (HTTP 500).')).toBeTruthy();
+});
+
+test('scrolls to the ticket named in the link once the rows have loaded', async () => {
+  window.history.replaceState(null, '', '/support#T-1');
+  const scrolled = vi.fn();
+  window.HTMLElement.prototype.scrollIntoView = scrolled;
+  try {
+    stubFetch(200, rows);
+    render(<SupportPage />);
+    await screen.findByText('Login broken');
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    expect(scrolled.mock.contexts[0].id).toBe('T-1');
+  } finally {
+    delete window.HTMLElement.prototype.scrollIntoView;
+    window.history.replaceState(null, '', '/');
+  }
+});
+
+test('does not scroll when the link names no ticket', async () => {
+  const scrolled = vi.fn();
+  window.HTMLElement.prototype.scrollIntoView = scrolled;
+  try {
+    stubFetch(200, rows);
+    render(<SupportPage />);
+    await screen.findByText('Login broken');
+    expect(scrolled).not.toHaveBeenCalled();
+  } finally {
+    delete window.HTMLElement.prototype.scrollIntoView;
+  }
 });

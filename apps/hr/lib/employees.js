@@ -19,16 +19,20 @@ export async function listEmployees(db) {
 
 // A short summary that any host page can show. It follows the published widget format, version 1 (see README).
 export function buildWidget(employees) {
-  const count = (status) => employees.filter((e) => e.status === status).length;
+  const rows = [
+    ['active', 'Active employees'],
+    ['on-leave', 'On leave'],
+    ['starting', 'Starting soon'],
+  ];
   return {
     version: 1,
     title: 'People',
     kind: 'metric-list',
     link: BASE_PATH,
-    items: [
-      { label: 'Active employees', value: count('active'), href: `${BASE_PATH}?status=active` },
-      { label: 'On leave', value: count('on-leave'), href: `${BASE_PATH}?status=on-leave` },
-      { label: 'Starting soon', value: count('starting'), href: `${BASE_PATH}?status=starting` },
-    ],
+    items: rows.map(([status, label]) => ({
+      label,
+      value: employees.filter((e) => e.status === status).length,
+      href: `${BASE_PATH}?status=${status}`,
+    })),
   };
 }

@@ -24,15 +24,22 @@ export function resetDbForTests() {
   clientPromise = null;
 }
 
-// Inserts the sample documents the first time. Upserts keyed on `key` make two
-// requests seeding at once harmless: neither creates duplicates.
+// Inserts the sample documents the first time. A unique index on `key` makes two
+// first requests arriving together safe: neither can insert a second copy.
 export async function seedIfEmpty(collection, docs, key) {
   const existing = await collection.countDocuments({}, { limit: 1 });
   if (existing > 0) return 0;
-  const result = await collection.bulkWrite(
-    docs.map((doc) => ({
-      updateOne: { filter: { [key]: doc[key] }, update: { $setOnInsert: doc }, upsert: true },
-    })),
-  );
-  return result.upsertedCount;
+  await collection.createIndex({ [key]: 1 }, { unique: true });
+  try {
+    const result = await collection.bulkWrite(
+      docs.map((doc) => ({
+        updateOne: { filter: { [key]: doc[key] }, update: { $setOnInsert: doc }, upsert: true },
+      })),
+      { ordered: false },
+    );
+    return result.upsertedCount;
+  } catch (err) {
+    if (err?.code === 11000) return 0; // another request seeded these documents first
+    throw err;
+  }
 }

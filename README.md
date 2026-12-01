@@ -82,8 +82,8 @@ flowchart LR
    to the portal on port 3000. `portal/proxy.js` reads the registry on every
    request, finds which app owns the path, and forwards the request to that
    app's container. Each team app sets its own `basePath` (for example
-   `/billing`), so its pages, API calls and JavaScript files all live under
-   its own path.
+   `/billing`, kept in its `lib/base.js`), so its pages, API calls and
+   JavaScript files all live under its own path.
 2. **Server-side data, client-side UI.** Each team app has server-side API
    routes (`app/api/.../route.js`) that read its Mongo database. Its page is a
    client component (`'use client'`) that runs in the browser and calls those
@@ -153,11 +153,11 @@ own tile or page:
 
 | What goes wrong | What the user sees |
 |---|---|
-| App is down | Home page: that tile says "Couldn't load this tile". Its pages: a "not available right now" page that still has the portal menu (HTTP 502). Every other app works. |
-| App is slow | Home page: the tile gives up after 2 seconds, and the other tiles don't wait for it. Its pages: give up after 10 seconds (HTTP 504). |
-| App sends bad widget data | That tile explains the problem. The portal checks the data strictly before drawing, so bad data can't break the page. |
-| App breaks halfway through a reply | The "not available" page. |
-| Registry file has a typo | The portal keeps using the last good version and logs the problem. |
+| App is down | Home page: that tile says "Couldn't load this tile". Its pages: a "not available right now" page that still has the portal menu (HTTP 502). Its API calls fail with an error the page explains in plain words. Every other app works. |
+| App is slow | Home page: the tile gives up after 2 seconds, and the other tiles don't wait for it. Its pages, API calls and files: the portal stops waiting after 10 seconds with no answer (HTTP 504 page, or an error the page explains). A slow download that keeps sending data is not cut off. |
+| App sends bad widget data | That tile explains the problem. The portal checks the data strictly before drawing (text, numbers, and links that must stay on the portal), so bad data can't break the page. |
+| App breaks halfway through a page | Only that page stops loading. The portal adds its menu while the page streams through, so it never holds a whole page in memory. |
+| Registry file has a typo | The portal keeps using the last good version and logs the problem once. |
 
 The portal container doesn't even wait for team apps to start. It has no
 `depends_on` for them.
@@ -195,7 +195,9 @@ two. Check problems with `docker compose logs portal`.
 
 - `kind` is `metric-list` (label and value rows) or `list` (a list of links).
   Support uses `list`.
-- `value` is text or a number. `href`, `link` and `empty` are text. At most 50 items.
+- `value` is text or a number. `empty` is text. At most 50 items.
+- `href` and `link` must be paths on the portal, starting with `/`. Links to
+  other sites are refused, so a team's data can't send users somewhere unexpected.
 
 This format is the only contract between the portal and a team app. A new kind
 is added once, in `portal/app/Tile.js` and `portal/lib/widgets.js`, and then
@@ -203,8 +205,8 @@ every team can use it.
 
 ## Adding a fourth team app
 
-1. Copy `apps/billing` to `apps/<name>`. Set `basePath` in `next.config.mjs` and
-   `BASE_PATH` in `lib/base.js` to `/<name>`.
+1. Copy `apps/billing` to `apps/<name>` and set `BASE_PATH` in `lib/base.js`
+   to `/<name>`.
 2. Add a service for it in `compose.yaml` and start it:
    `docker compose up --build -d <name>`.
 3. Add an entry to `portal/config/apps.json`.
@@ -249,7 +251,9 @@ Current results: every app is at 100%.
 The portal is the natural place for sign-in, and the rules above still hold:
 
 1. The portal signs the user in with Entra ID (OpenID Connect, for example with
-   Auth.js or MSAL) and keeps a session cookie on its own domain.
+   Auth.js or MSAL) and keeps a session cookie on its own domain. Today the
+   proxy forwards the browser's cookies to team apps unchanged, so at that
+   point it must strip the portal's session cookie before forwarding.
 2. When the proxy forwards a request, it adds the user's access token as an
    `Authorization: Bearer` header. When the portal fetches widgets, it does the same.
 3. Each team app checks that token against Entra's public keys (issuer,

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import HrPage from './page.js';
+import HrPage from './page.jsx';
 
 const rows = [
   { email: 'ada@x.com', name: 'Ada Lovelace', team: 'Engineering', status: 'active' },
@@ -10,7 +10,10 @@ const rows = [
 ];
 
 function stubFetch(status, body) {
-  const fetchMock = vi.fn(async () => ({ ok: status < 300, status, json: async () => body }));
+  // A real Response, so the page sees exactly what fetch() would give it.
+  const fetchMock = vi.fn(async () =>
+    typeof body === 'string' ? new Response(body, { status }) : Response.json(body, { status }),
+  );
   vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
 }
@@ -73,8 +76,8 @@ test('shows the API error message when the server cannot reach Mongo', async () 
   expect(await screen.findByText(/Could not reach the database/)).toBeTruthy();
 });
 
-test('falls back to the HTTP status when the error has no message', async () => {
-  stubFetch(502, {});
+test('explains a plain-text error page from the server instead of failing to parse it', async () => {
+  stubFetch(502, 'Internal Server Error');
   render(<HrPage />);
-  expect(await screen.findByText('HTTP 502')).toBeTruthy();
+  expect(await screen.findByText('The server answered with an error (HTTP 502).')).toBeTruthy();
 });

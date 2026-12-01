@@ -5,3 +5,4 @@ Dockerfile
 .dockerignore
 vitest.config.mjs
 **/*.test.js
+**/*.test.jsx

@@ -19,17 +19,16 @@ export async function listInvoices(db) {
 
 // A short summary that any host page can show. It follows the published widget format, version 1 (see README).
 export function buildWidget(invoices) {
-  const unpaid = invoices.filter((i) => i.status === 'unpaid');
-  const overdue = invoices.filter((i) => i.status === 'overdue');
-  const owed = [...unpaid, ...overdue].reduce((sum, i) => sum + i.amount, 0);
+  const count = (status) => invoices.filter((i) => i.status === status).length;
+  const owed = invoices.filter((i) => ['unpaid', 'overdue'].includes(i.status)).reduce((sum, i) => sum + i.amount, 0);
   return {
     version: 1,
     title: 'Billing',
     kind: 'metric-list',
     link: BASE_PATH,
     items: [
-      { label: 'Unpaid invoices', value: unpaid.length, href: `${BASE_PATH}?status=unpaid` },
-      { label: 'Overdue invoices', value: overdue.length, href: `${BASE_PATH}?status=overdue` },
+      { label: 'Unpaid invoices', value: count('unpaid'), href: `${BASE_PATH}?status=unpaid` },
+      { label: 'Overdue invoices', value: count('overdue'), href: `${BASE_PATH}?status=overdue` },
       { label: 'Amount owed', value: formatDollars(owed) },
     ],
   };
