@@ -151,6 +151,12 @@ test('the matcher (checked by Next itself) skips the portal\'s own files, menu s
   expect(matches('/portal-bar.js')).toBe(false);
   expect(matches('/portal-bar.js?v=abc123')).toBe(false);
   expect(matches('/favicon.ico')).toBe(false);
+  expect(matches('/portal-theme.css')).toBe(false);
+});
+
+test('the no-access page uses the visitor\'s theme cookies', async () => {
+  const res = await proxy(req('/hr', { accept: 'text/html', cookie: `portal_theme=signature; portal_mode=dark; portal_session=${BOB}` }));
+  expect(await res.text()).toContain('data-theme="signature" data-mode="dark"');
 });
 
 test('the real matcher runs the proxy for every spelling of a path except the portal\'s own files', () => {

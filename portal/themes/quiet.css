@@ -1,0 +1,74 @@
+/* Quiet: thin red top rule, header on the page background, no card boxes (hairline column dividers), light large headings, plain footer.
+   Only custom properties live here. Light is the base; dark applies when
+   data-mode="dark", or when data-mode is not "light" and the device prefers dark. */
+[data-theme="quiet"] {
+  --scheme: light;
+  --c-canvas: #FAF9F8;
+  --c-surface: #FAF9F8;
+  --c-line: #E5E1DC;
+  --c-ink: #2B2B2B;
+  --c-muted: #66615B;
+  --c-heading: #2B2B2B;
+  --c-brand: #ED1C24;
+  --c-brand-text: #C41E25;
+  --c-header: #FAF9F8;
+  --c-header-ink: #2B2B2B;
+  --c-header-muted: #44403C;
+  --c-header-line: #E5E1DC;
+  --c-bar: #ED1C24;
+  --c-bar-ink: #2B2B2B;
+  --c-footer: #FAF9F8;
+  --c-footer-ink: #44403C;
+  --t-radius-card: 0px;
+  --t-radius-button: 9999px;
+  --t-card-w: 0px;
+  --t-stripe-w: 0px;
+  --t-stripe: transparent;
+  --t-divider-w: 1px;
+  --t-topbar-h: 3px;
+  --t-topbar-bg: var(--c-brand);
+  --t-marker-w: 0px;
+  --t-display-weight: 300;
+}
+
+[data-theme="quiet"][data-mode="dark"] {
+  --scheme: dark;
+  --c-canvas: #1A1918;
+  --c-surface: #1A1918;
+  --c-line: #3A3734;
+  --c-ink: #F2EFEC;
+  --c-muted: #ADA79F;
+  --c-heading: #F2EFEC;
+  --c-brand: #ED1C24;
+  --c-brand-text: #FF6B70;
+  --c-header: #1A1918;
+  --c-header-ink: #F2EFEC;
+  --c-header-muted: #D6D1CB;
+  --c-header-line: #3A3734;
+  --c-bar: #ED1C24;
+  --c-bar-ink: #F2EFEC;
+  --c-footer: #1A1918;
+  --c-footer-ink: #D6D1CB;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme="quiet"]:not([data-mode="light"]) {
+    --scheme: dark;
+    --c-canvas: #1A1918;
+    --c-surface: #1A1918;
+    --c-line: #3A3734;
+    --c-ink: #F2EFEC;
+    --c-muted: #ADA79F;
+    --c-heading: #F2EFEC;
+    --c-brand: #ED1C24;
+    --c-brand-text: #FF6B70;
+    --c-header: #1A1918;
+    --c-header-ink: #F2EFEC;
+    --c-header-muted: #D6D1CB;
+    --c-header-line: #3A3734;
+    --c-bar: #ED1C24;
+    --c-bar-ink: #F2EFEC;
+    --c-footer: #1A1918;
+    --c-footer-ink: #D6D1CB;
+  }
+}

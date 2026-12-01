@@ -1,0 +1,74 @@
+/* Navy: solid navy header band and footer, red underline on the current page, thin red marker by the wordmark, white cards with a navy top stripe.
+   Only custom properties live here. Light is the base; dark applies when
+   data-mode="dark", or when data-mode is not "light" and the device prefers dark. */
+[data-theme="navy"] {
+  --scheme: light;
+  --c-canvas: #F4F5F8;
+  --c-surface: #FFFFFF;
+  --c-line: #E1E4EA;
+  --c-ink: #1F2430;
+  --c-muted: #5C6370;
+  --c-heading: #213469;
+  --c-brand: #ED1C24;
+  --c-brand-text: #C41E25;
+  --c-header: #213469;
+  --c-header-ink: #FFFFFF;
+  --c-header-muted: #CAD2E7;
+  --c-header-line: #3B4E85;
+  --c-bar: #213469;
+  --c-bar-ink: #FFFFFF;
+  --c-footer: #213469;
+  --c-footer-ink: #FFFFFF;
+  --t-radius-card: 8px;
+  --t-radius-button: 4px;
+  --t-card-w: 1px;
+  --t-stripe-w: 4px;
+  --t-stripe: var(--c-heading);
+  --t-divider-w: 1px;
+  --t-topbar-h: 0px;
+  --t-topbar-bg: var(--c-bar);
+  --t-marker-w: 4px;
+  --t-display-weight: 400;
+}
+
+[data-theme="navy"][data-mode="dark"] {
+  --scheme: dark;
+  --c-canvas: #0A1022;
+  --c-surface: #111A33;
+  --c-line: #26355C;
+  --c-ink: #EDF0F7;
+  --c-muted: #A8B2CA;
+  --c-heading: #A9BBEE;
+  --c-brand: #ED1C24;
+  --c-brand-text: #FF6B70;
+  --c-header: #070C1A;
+  --c-header-ink: #EDF0F7;
+  --c-header-muted: #A8B2CA;
+  --c-header-line: #26355C;
+  --c-bar: #070C1A;
+  --c-bar-ink: #EDF0F7;
+  --c-footer: #070C1A;
+  --c-footer-ink: #EDF0F7;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme="navy"]:not([data-mode="light"]) {
+    --scheme: dark;
+    --c-canvas: #0A1022;
+    --c-surface: #111A33;
+    --c-line: #26355C;
+    --c-ink: #EDF0F7;
+    --c-muted: #A8B2CA;
+    --c-heading: #A9BBEE;
+    --c-brand: #ED1C24;
+    --c-brand-text: #FF6B70;
+    --c-header: #070C1A;
+    --c-header-ink: #EDF0F7;
+    --c-header-muted: #A8B2CA;
+    --c-header-line: #26355C;
+    --c-bar: #070C1A;
+    --c-bar-ink: #EDF0F7;
+    --c-footer: #070C1A;
+    --c-footer-ink: #EDF0F7;
+  }
+}

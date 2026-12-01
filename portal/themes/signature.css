@@ -1,0 +1,74 @@
+/* Signature: thin dark-grey top bar and footer, white header with a red underline on the current page, white cards with red headings.
+   Only custom properties live here. Light is the base; dark applies when
+   data-mode="dark", or when data-mode is not "light" and the device prefers dark. */
+[data-theme="signature"] {
+  --scheme: light;
+  --c-canvas: #FAF9F8;
+  --c-surface: #FFFFFF;
+  --c-line: #EAEAEA;
+  --c-ink: #27272A;
+  --c-muted: #666666;
+  --c-heading: #C41E25;
+  --c-brand: #ED1C24;
+  --c-brand-text: #C41E25;
+  --c-header: #FFFFFF;
+  --c-header-ink: #27272A;
+  --c-header-muted: #333333;
+  --c-header-line: #EAEAEA;
+  --c-bar: #444444;
+  --c-bar-ink: #FFFFFF;
+  --c-footer: #444444;
+  --c-footer-ink: #FFFFFF;
+  --t-radius-card: 8px;
+  --t-radius-button: 4px;
+  --t-card-w: 1px;
+  --t-stripe-w: 0px;
+  --t-stripe: transparent;
+  --t-divider-w: 1px;
+  --t-topbar-h: 6px;
+  --t-topbar-bg: var(--c-bar);
+  --t-marker-w: 0px;
+  --t-display-weight: 400;
+}
+
+[data-theme="signature"][data-mode="dark"] {
+  --scheme: dark;
+  --c-canvas: #18181B;
+  --c-surface: #222226;
+  --c-line: #36363C;
+  --c-ink: #F4F4F5;
+  --c-muted: #A9A9B2;
+  --c-heading: #FF6B70;
+  --c-brand: #ED1C24;
+  --c-brand-text: #FF6B70;
+  --c-header: #222226;
+  --c-header-ink: #F4F4F5;
+  --c-header-muted: #D4D4D8;
+  --c-header-line: #36363C;
+  --c-bar: #0F0F11;
+  --c-bar-ink: #E4E4E7;
+  --c-footer: #0F0F11;
+  --c-footer-ink: #E4E4E7;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme="signature"]:not([data-mode="light"]) {
+    --scheme: dark;
+    --c-canvas: #18181B;
+    --c-surface: #222226;
+    --c-line: #36363C;
+    --c-ink: #F4F4F5;
+    --c-muted: #A9A9B2;
+    --c-heading: #FF6B70;
+    --c-brand: #ED1C24;
+    --c-brand-text: #FF6B70;
+    --c-header: #222226;
+    --c-header-ink: #F4F4F5;
+    --c-header-muted: #D4D4D8;
+    --c-header-line: #36363C;
+    --c-bar: #0F0F11;
+    --c-bar-ink: #E4E4E7;
+    --c-footer: #0F0F11;
+    --c-footer-ink: #E4E4E7;
+  }
+}

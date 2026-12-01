@@ -1,6 +1,7 @@
 import { CSP } from './csp.js';
 import { BAR_TAG } from './portal-bar.js';
 import { SESSION_COOKIE } from './session.js';
+import { lookFromCookieHeader } from './theme.js';
 
 // True for a browser loading a full page. Next.js client-side navigation and
 // prefetches send an RSC header and get data, not HTML, so they pass straight through.
@@ -83,7 +84,7 @@ export async function forwardPage(
   } catch (err) {
     const timedOut = err?.name === 'TimeoutError';
     log(`Portal: ${target.origin} ${timedOut ? 'took too long to answer' : 'could not be reached'}:`, err?.message);
-    return new Response(unavailablePage(timedOut), { status: timedOut ? 504 : 502, headers: htmlHeaders() });
+    return new Response(unavailablePage(timedOut, request.headers.get('cookie')), { status: timedOut ? 504 : 502, headers: htmlHeaders() });
   } finally {
     clearTimeout(timer);
   }
@@ -121,9 +122,9 @@ export async function forwardPage(
   return new Response(body, { status: upstream.status, headers: out });
 }
 
-function unavailablePage(timedOut) {
+function unavailablePage(timedOut, cookieHeader) {
   const why = timedOut ? 'It took too long to answer.' : 'It could not be reached.';
-  return portalPage('App unavailable', "This app isn't available right now", `${why} The rest of the portal still works. Try again in a minute.`);
+  return portalPage('App unavailable', "This app isn't available right now", `${why} The rest of the portal still works. Try again in a minute.`, cookieHeader);
 }
 
 // Headers for a portal-made HTML page.
@@ -133,9 +134,12 @@ export function htmlHeaders() {
 
 const escapeHtml = (text) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-// A small HTML page with the portal header and footer. The text is escaped.
-export function portalPage(title, heading, text) {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>${BAR_TAG}</head>
+// A small HTML page with the portal header and footer, in the theme and mode
+// from the visitor's cookies. The text is escaped; the look is checked against
+// the known themes and modes.
+export function portalPage(title, heading, text, cookieHeader = '') {
+  const { theme, mode } = lookFromCookieHeader(cookieHeader);
+  return `<!doctype html><html lang="en" data-theme="${theme}" data-mode="${mode}"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><link rel="stylesheet" href="/portal-theme.css"><style>html{color-scheme:var(--scheme);background:var(--c-canvas)}body{margin:0;background:var(--c-canvas);color:var(--c-ink)}h1{font-weight:var(--t-display-weight);color:var(--c-heading)}</style>${BAR_TAG}</head>
 <body><main style="font-family:system-ui;max-width:40rem;margin:2rem auto;padding:0 1rem">
 <h1>${escapeHtml(heading)}</h1><p>${escapeHtml(text)}</p>
 </main></body></html>`;

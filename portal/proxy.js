@@ -34,10 +34,10 @@ export async function proxy(request) {
 
   const access = await accessFor(session.user, apps);
   if (!access.ok) {
-    return refuse(page, 503, 'Access check unavailable', 'The access check is unavailable right now. Try again in a moment.');
+    return refuse(page, 503, 'Access check unavailable', 'The access check is unavailable right now. Try again in a moment.', request.headers.get('cookie'));
   }
   if (!access.apps.some((allowed) => allowed.id === app.id)) {
-    return refuse(page, 403, 'No access', `You don't have access to ${app.name}. Ask its team if you need it.`);
+    return refuse(page, 403, 'No access', `You don't have access to ${app.name}. Ask its team if you need it.`, request.headers.get('cookie'));
   }
 
   const target = new URL(`${pathname}${search}`, app.origin);
@@ -46,12 +46,12 @@ export async function proxy(request) {
   return NextResponse.rewrite(target, { request: { headers: requestHeaders } });
 }
 
-function refuse(page, status, title, message) {
+function refuse(page, status, title, message, cookieHeader) {
   if (!page) return NextResponse.json({ error: message }, { status });
-  return new NextResponse(portalPage(title, title, message), { status, headers: htmlHeaders() });
+  return new NextResponse(portalPage(title, title, message, cookieHeader), { status, headers: htmlHeaders() });
 }
 
 export const config = {
   // The portal's own files, menu script and nav API never belong to a team app.
-  matcher: ['/((?!_next/|api/nav$|portal-bar\\.js$|favicon\\.ico$).+)'],
+  matcher: ['/((?!_next/|api/nav$|portal-bar\\.js$|portal-theme\\.css$|favicon\\.ico$).+)'],
 };

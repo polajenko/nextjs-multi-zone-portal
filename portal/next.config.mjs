@@ -23,6 +23,9 @@ export default {
     const csp = contentSecurityPolicy({ dev: process.env.NODE_ENV !== 'production' });
     return [{ source: '/:path*', headers: [{ key: 'Content-Security-Policy', value: csp }] }];
   },
+  // The theme stylesheet route reads themes/*.css at run time, so the standalone
+  // build must carry those files along.
+  outputFileTracingIncludes: { '/portal-theme.css': ['./themes/**'] },
   experimental: {
     // API calls, JS files and in-app navigation are forwarded by Next itself.
     // A team app that stops answering gets cut off after 10s instead of 30s.
