@@ -64,9 +64,16 @@ test('GET /api/nav returns Home plus every registered app', async () => {
   ]);
 });
 
-test('GET /portal-bar.js serves the menu script as JavaScript', async () => {
-  const res = barGET();
+test('GET /portal-bar.js serves the header and footer script as JavaScript', async () => {
+  const res = barGET(new Request('http://localhost:3000/portal-bar.js?v=dev'));
   expect(res.headers.get('content-type')).toBe('text/javascript; charset=utf-8');
-  expect(res.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
-  expect(await res.text()).toContain('portal-bar');
+  const body = await res.text();
+  expect(body).toContain('portal-bar');
+  expect(body).toContain('portal-footer');
+});
+
+test('GET /portal-bar.js is not cached for good outside a real build', () => {
+  // Tests have no build version, so even a matching ?v= must not be cached for a year.
+  expect(barGET(new Request('http://localhost:3000/portal-bar.js?v=dev')).headers.get('cache-control')).toBe('no-cache');
+  expect(barGET(new Request('http://localhost:3000/portal-bar.js')).headers.get('cache-control')).toBe('no-cache');
 });

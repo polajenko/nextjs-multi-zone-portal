@@ -5,7 +5,7 @@
 // mountPortalBar is sent to the browser as source text (see BAR_SCRIPT), so it
 // must be self-contained: no imports and no outside variables.
 export function mountPortalBar({ document, fetch, pathname }) {
-  if (document.getElementById('portal-bar')) return Promise.resolve(false);
+  if (document.getElementById('portal-bar') || document.getElementById('portal-footer')) return Promise.resolve(false);
 
   // Each part lives in its own shadow root, which keeps the portal's styles and
   // the app's styles from affecting each other.
@@ -84,18 +84,18 @@ export function mountPortalBar({ document, fetch, pathname }) {
 // changes when the portal itself is redeployed.
 export const BAR_SCRIPT = `(${mountPortalBar.toString()})({ document, fetch: window.fetch.bind(window), pathname: location.pathname });\n`;
 
-// A short fingerprint of the script's text. It goes in the script's URL, so a
-// redeploy that changes the script also changes the URL and browsers fetch the
-// new one at once, while an unchanged script can be cached for a long time.
-// Next compiles proxy.js and the pages separately, so the two can compute
-// different fingerprints. Both still change whenever this file changes; the
-// only cost is that browsers cache the same script under two URLs.
-export function fingerprint(text) {
-  let hash = 5381;
-  for (let i = 0; i < text.length; i++) hash = ((hash * 33) ^ text.charCodeAt(i)) >>> 0;
-  return hash.toString(36);
+// The script's version, set once at build time in next.config.mjs. Outside a
+// build (tests, plain node) it is "dev".
+export const BAR_VERSION = process.env.PORTAL_BAR_VERSION ?? 'dev';
+
+// How long browsers may keep the script. Only a request for exactly this build's
+// version may be cached for good; anything else (an old or made-up version, or a
+// request answered by an older copy of the portal mid-deploy) is not cached, so
+// a wrong script can never stick under a URL.
+export function barCacheControl(requested, version = BAR_VERSION) {
+  return version !== 'dev' && requested === version ? 'public, max-age=31536000, immutable' : 'no-cache';
 }
 
 // The tag the proxy adds to team app pages, and the portal adds to its own.
-export const BAR_SRC = `/portal-bar.js?v=${fingerprint(BAR_SCRIPT)}`;
+export const BAR_SRC = `/portal-bar.js?v=${BAR_VERSION}`;
 export const BAR_TAG = `<script src="${BAR_SRC}" defer></script>`;

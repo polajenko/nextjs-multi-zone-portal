@@ -96,9 +96,10 @@ flowchart LR
    portal's styles and the app's styles can't affect each other. They are placed
    just before and just after `<body>`, outside the part of the page React
    manages, so React never removes them. The portal home page loads the same
-   script, so every page has the same frame. The `?v=` part is a fingerprint of
-   the script: browsers cache it for a year, and a redeploy that changes it
-   changes the URL.
+   script, so every page has the same frame. The `?v=` part is a version taken
+   from the script's source file when the portal is built. Browsers may keep
+   that exact version for a year; any other version is never cached, so a
+   changed script shows up at once after a deploy.
 4. **Widgets are data, not code.** Each team app offers
    `GET /<path>/api/widget`, which returns JSON in a published format. The
    portal fetches all of them in parallel and draws them itself. Teams control

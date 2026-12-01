@@ -1,10 +1,10 @@
-import { BAR_SCRIPT } from '../../lib/portal-bar.js';
+import { BAR_SCRIPT, barCacheControl } from '../../lib/portal-bar.js';
 
-// Serves the portal's header and footer script at /portal-bar.js. Pages ask for
-// it with a fingerprint of its contents in the URL (see BAR_SRC), so browsers
-// can keep it for a year: a changed script always arrives under a new URL.
-export function GET() {
+// Serves the portal's header and footer script at /portal-bar.js?v=<version>.
+// See barCacheControl for when browsers may keep it.
+export function GET(request) {
+  const requested = new URL(request.url).searchParams.get('v');
   return new Response(BAR_SCRIPT, {
-    headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable' },
+    headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': barCacheControl(requested) },
   });
 }

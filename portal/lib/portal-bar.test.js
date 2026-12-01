@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test, vi } from 'vitest';
-import { BAR_SCRIPT, BAR_SRC, BAR_TAG, fingerprint, mountPortalBar } from './portal-bar.js';
+import { BAR_SCRIPT, BAR_SRC, BAR_TAG, BAR_VERSION, barCacheControl, mountPortalBar } from './portal-bar.js';
 
 const links = [
   { name: 'Home', href: '/' },
@@ -119,13 +119,39 @@ test('BAR_SCRIPT is a self-contained script that mounts the bar when the browser
   }
 });
 
-test('the script tag points at the served script, fingerprinted, and loads after the page is parsed', () => {
-  expect(BAR_SRC).toBe(`/portal-bar.js?v=${fingerprint(BAR_SCRIPT)}`);
-  expect(BAR_TAG).toBe(`<script src="${BAR_SRC}" defer></script>`);
+test('the script tag points at the served script with its version, and loads after the page is parsed', () => {
+  // Outside a build there is no version, so tests see "dev".
+  expect(BAR_VERSION).toBe('dev');
+  expect(BAR_SRC).toBe('/portal-bar.js?v=dev');
+  expect(BAR_TAG).toBe('<script src="/portal-bar.js?v=dev" defer></script>');
 });
 
-test('fingerprint is stable for the same text and changes when the text changes', () => {
-  expect(fingerprint('abc')).toBe(fingerprint('abc'));
-  expect(fingerprint('abc')).not.toBe(fingerprint('abd'));
-  expect(fingerprint('')).toMatch(/^[0-9a-z]+$/);
+test('only a request for this build\'s exact version may be cached for good', () => {
+  expect(barCacheControl('abc123', 'abc123')).toBe('public, max-age=31536000, immutable');
+  expect(barCacheControl('old999', 'abc123')).toBe('no-cache');
+  expect(barCacheControl(null, 'abc123')).toBe('no-cache');
+  expect(barCacheControl('', 'abc123')).toBe('no-cache');
+  // Without a real build version nothing is cached, even if it matches.
+  expect(barCacheControl('dev', 'dev')).toBe('no-cache');
+  expect(barCacheControl('dev')).toBe('no-cache');
+});
+
+test('mountPortalBar does nothing if the page already has a portal footer', async () => {
+  const existing = document.createElement('div');
+  existing.id = 'portal-footer';
+  document.documentElement.append(existing);
+  const fetch = ok(links);
+  expect(await mountPortalBar({ document, fetch, pathname: '/' })).toBe(false);
+  expect(document.getElementById('portal-bar')).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['the request fails outright', vi.fn(async () => Promise.reject(new TypeError('offline')))],
+  ['the menu data is not a list', vi.fn(async () => ({ ok: true, json: async () => ({ not: 'a list' }) }))],
+])('when %s, header and footer fall back to a single Home link', async (_case, fetch) => {
+  expect(await mountPortalBar({ document, fetch, pathname: '/billing' })).toBe(false);
+  const headerLinks = [...document.getElementById('portal-bar').shadowRoot.querySelectorAll('nav a')];
+  expect(headerLinks.map((a) => a.getAttribute('href'))).toEqual(['/']);
+  expect([...footer().querySelectorAll('nav a')].map((a) => a.getAttribute('href'))).toEqual(['/']);
 });
