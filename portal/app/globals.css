@@ -1,18 +1,45 @@
-:root { color-scheme: light dark; --accent: #2563eb; --line: #8884; }
-* { box-sizing: border-box; }
-body { margin: 0; font-family: system-ui, sans-serif; line-height: 1.5; }
-main { max-width: 960px; margin: 0 auto; padding: 1.5rem 1rem; }
-.muted { opacity: .7; }
-.error { color: #dc2626; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; }
-.tile { border: 1px solid var(--line); border-radius: 12px; padding: 1rem; }
-.tile h2 { margin: 0 0 .75rem; font-size: 1.1rem; }
-.tile h2 a { color: inherit; }
-.tile a { color: var(--accent); }
-.metrics { margin: 0; }
-.metrics div { display: flex; justify-content: space-between; gap: 1rem; padding: .35rem 0; border-bottom: 1px solid var(--line); }
-.metrics dd { margin: 0; font-weight: 600; }
-.tile ul { margin: 0; padding-left: 1.1rem; }
-.notice { border: 1px solid #d97706; background: #d9770622; border-radius: 8px; padding: .5rem .75rem; }
-.users { list-style: none; padding: 0; display: grid; gap: .5rem; }
-.users button { font: inherit; padding: .35rem .75rem; }
+@import 'tailwindcss';
+
+/* Components never name a colour: these map Tailwind's utilities (bg-canvas,
+   text-ink, border-line, ...) to the variables in themes/<name>.css. */
+@theme inline {
+  --color-canvas: var(--c-canvas);
+  --color-surface: var(--c-surface);
+  --color-line: var(--c-line);
+  --color-ink: var(--c-ink);
+  --color-muted: var(--c-muted);
+  --color-heading: var(--c-heading);
+  --color-brand: var(--c-brand);
+  --color-brand-text: var(--c-brand-text);
+  --color-header: var(--c-header);
+  --color-header-ink: var(--c-header-ink);
+  --color-header-muted: var(--c-header-muted);
+  --color-header-line: var(--c-header-line);
+  --color-bar: var(--c-bar);
+  --color-bar-ink: var(--c-bar-ink);
+  --color-footer: var(--c-footer);
+  --color-footer-ink: var(--c-footer-ink);
+  --radius-card: var(--t-radius-card);
+  --radius-button: var(--t-radius-button);
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+/* No Tailwind equivalent: values that differ per theme (card frame, display weight). */
+@utility card {
+  background: var(--c-surface);
+  border-radius: var(--t-radius-card);
+  border: var(--t-card-w) solid var(--c-line);
+  border-top: var(--t-stripe-w) solid var(--t-stripe);
+  border-left: var(--t-divider-w) solid var(--c-line);
+}
+@utility card-urgent {
+  --t-stripe: var(--c-brand);
+}
+@utility display {
+  font-weight: var(--t-display-weight);
+}
+
+html {
+  color-scheme: var(--scheme);
+  background: var(--c-canvas);
+}

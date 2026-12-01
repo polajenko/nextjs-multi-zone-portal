@@ -254,6 +254,15 @@ Works without changes:
 - compose uses no `depends_on` health conditions. The apps retry Mongo on the
   next request instead.
 
+## Themes
+
+The portal has three themes, Navy (the default), Signature and Quiet, each with a light and a dark palette.
+
+- **Where:** one file per theme, `portal/themes/<name>.css`, holding only CSS custom properties (colours as `--c-*`, shape as `--t-*`). Tailwind maps names such as `bg-canvas`, `text-ink` and `border-line` to those variables in `portal/app/globals.css`, so components never name a colour.
+- **How it is applied:** `data-theme` and `data-mode` (`light`, `dark` or `system`, which follows the device) on `<html>`. The portal serves all theme files as one stylesheet at `/portal-theme.css`; the shared header and footer link it too, so they look the same on team pages. Team apps are not restyled.
+- **How users switch:** two selects in the header, Theme and Mode. The choice is saved in the cookies `portal_theme` and `portal_mode` (a year, `SameSite=Lax`). The server reads them, so the first paint is already right. Unknown values mean Navy and System.
+- **Add a theme:** copy a file in `portal/themes/`, change the values, and add one line to `portal/themes/index.js`.
+
 ## Tests
 
 Every app uses [Vitest](https://vitest.dev) with React Testing Library, and fails

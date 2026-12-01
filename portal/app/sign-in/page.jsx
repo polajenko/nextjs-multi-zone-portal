@@ -15,21 +15,21 @@ export default async function SignIn({ searchParams }) {
   const users = listDemoUsers();
   return (
     <>
-      <h1>Sign in</h1>
-      <p className="notice">
+      <h1 className="display mb-4 text-4xl text-heading">Sign in</h1>
+      <p className="mb-4 rounded-card border border-brand-text bg-surface px-3 py-2">
         Development stand-in. This is not real sign-in: anyone can pick any user below. It will be replaced by Microsoft Entra ID.
       </p>
-      {problem && <p className="error">Sign-in is turned off: {problem}</p>}
-      {!problem && users.length === 0 && <p className="error">No demo users are set up (config/demo-users.json).</p>}
+      {problem && <p className="mb-4 text-brand-text">Sign-in is turned off: {problem}</p>}
+      {!problem && users.length === 0 && <p className="mb-4 text-brand-text">No demo users are set up (config/demo-users.json).</p>}
       {!problem && (
-        <ul className="users">
+        <ul className="m-0 grid list-none gap-2 p-0">
           {users.map((user) => (
             <li key={user.id}>
               <form method="post" action="/api/sign-in">
                 <input type="hidden" name="user" value={user.id} />
                 <input type="hidden" name="next" value={next} />
-                <button type="submit">Sign in as {user.name}</button>{' '}
-                <span className="muted">{user.roles.length ? `roles: ${user.roles.join(', ')}` : 'no roles'}</span>
+                <button className="min-h-11 rounded-button border border-line bg-surface px-4 text-ink hover:border-brand" type="submit">Sign in as {user.name}</button>{' '}
+                <span className="text-muted">{user.roles.length ? `roles: ${user.roles.join(', ')}` : 'no roles'}</span>
               </form>
             </li>
           ))}

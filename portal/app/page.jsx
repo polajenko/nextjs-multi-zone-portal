@@ -21,9 +21,9 @@ export default async function Home() {
   if (!session) {
     return (
       <>
-        <h1>Home</h1>
+        <h1 className="display mb-4 text-4xl text-heading">Home</h1>
         <p>
-          <a href="/sign-in">Sign in</a> to see your apps.
+          <a className="text-brand-text underline" href="/sign-in">Sign in</a> to see your apps.
         </p>
       </>
     );
@@ -32,20 +32,20 @@ export default async function Home() {
   if (!access.ok) {
     return (
       <>
-        <h1>Home</h1>
-        <p className="error">The access check is unavailable right now, so no apps are shown. Try again in a moment.</p>
+        <h1 className="display mb-4 text-4xl text-heading">Home</h1>
+        <p className="text-brand-text">The access check is unavailable right now, so no apps are shown. Try again in a moment.</p>
       </>
     );
   }
   return (
     <>
-      <h1>Home</h1>
-      <p className="muted">Each tile comes from a different team&apos;s app. A slow or broken app only affects its own tile.</p>
-      {access.apps.length === 0 && <p>You don&apos;t have access to any apps yet.</p>}
-      <div className="tiles">
+      <h1 className="display mb-4 text-4xl text-heading">Home</h1>
+      <p className="mb-4 text-muted">Each tile comes from a different team&apos;s app. A slow or broken app only affects its own tile.</p>
+      {access.apps.length === 0 && <p className="mb-4">You don&apos;t have access to any apps yet.</p>}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-4">
         {access.apps.map((app) => (
           // One Suspense per tile: each tile streams in on its own.
-          <Suspense key={app.id} fallback={<section className="tile"><h2>{app.name}</h2><p className="muted">Loading…</p></section>}>
+          <Suspense key={app.id} fallback={<section className="card p-4"><h2 className="display mb-3 text-xl text-heading">{app.name}</h2><p className="text-muted">Loading…</p></section>}>
             <WidgetTile app={app} user={session.user} />
           </Suspense>
         ))}

@@ -148,13 +148,27 @@ test('Tile shows the widget empty message, or a default one', () => {
   expect(screen.getByText('Nothing to show.')).toBeTruthy();
 });
 
-test('the layout loads the shared portal menu script and nothing team specific', () => {
-  const html = RootLayout({ children: 'page' });
+test('the layout loads the shared portal menu script and nothing team specific', async () => {
+  cookies.mockResolvedValue({ get: () => undefined });
+  const html = await RootLayout({ children: 'page' });
   const [head, body] = html.props.children;
-  expect(head.props.children.props).toEqual({ src: BAR_SRC, defer: true });
+  expect(head.props.children[1].props).toEqual({ src: BAR_SRC, defer: true });
   expect(BAR_SRC).toMatch(/^\/portal-bar\.js\?v=[0-9a-z]+$/);
   expect(body.props.children.props.children).toBe('page');
   expect(metadata.title).toBe('Company Portal');
+});
+
+test('the server renders the theme and mode from the cookies, with defaults for unknown values', async () => {
+  const jar = (values) => cookies.mockResolvedValue({ get: (name) => (values[name] ? { value: values[name] } : undefined) });
+  jar({ portal_theme: 'quiet', portal_mode: 'dark' });
+  let html = await RootLayout({ children: 'page' });
+  expect(html.props['data-theme']).toBe('quiet');
+  expect(html.props['data-mode']).toBe('dark');
+  expect(html.props.children[0].props.children[0].props).toEqual({ rel: 'stylesheet', href: '/portal-theme.css' });
+  jar({ portal_theme: 'pink', portal_mode: 'sepia' });
+  html = await RootLayout({ children: 'page' });
+  expect(html.props['data-theme']).toBe('navy');
+  expect(html.props['data-mode']).toBe('system');
 });
 
 test('the error page explains the problem and can try again', () => {
