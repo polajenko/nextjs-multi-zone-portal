@@ -52,6 +52,7 @@ test('the matcher (checked by Next itself) skips the portal\'s own files, menu s
   expect(matches('/_next/static/a.js')).toBe(false);
   expect(matches('/api/nav')).toBe(false);
   expect(matches('/portal-bar.js')).toBe(false);
+  expect(matches('/portal-bar.js?v=abc123')).toBe(false);
   expect(matches('/favicon.ico')).toBe(false);
 });
 
@@ -66,6 +67,6 @@ test('GET /api/nav returns Home plus every registered app', async () => {
 test('GET /portal-bar.js serves the menu script as JavaScript', async () => {
   const res = barGET();
   expect(res.headers.get('content-type')).toBe('text/javascript; charset=utf-8');
-  expect(res.headers.get('cache-control')).toBe('public, max-age=300');
+  expect(res.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
   expect(await res.text()).toContain('portal-bar');
 });

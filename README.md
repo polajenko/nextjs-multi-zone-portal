@@ -39,7 +39,7 @@ flowchart LR
     user([Browser])
 
     subgraph portalc[portal container]
-        proxy[proxy.js<br/>routes by path,<br/>adds menu script]
+        proxy[proxy.js<br/>routes by path,<br/>adds header/footer script]
         home[Home page<br/>draws tiles]
         bar["/portal-bar.js<br/>/api/nav"]
         reg[(config/apps.json<br/>app registry)]
@@ -88,13 +88,17 @@ flowchart LR
    routes (`app/api/.../route.js`) that read its Mongo database. Its page is a
    client component (`'use client'`) that runs in the browser and calls those
    routes with `fetch`. The browser never talks to Mongo.
-3. **The portal adds its own menu; team apps don't.** When the proxy forwards a
-   full page load, it adds one tag to the HTML on the way through:
-   `<script src="/portal-bar.js" defer>`. That portal-owned script draws the
-   menu at the top of the page inside a Shadow DOM (a sealed-off part of the
-   page), so the portal's styles and the app's styles can't affect each other.
-   The portal home page loads the same script, so the menu exists in exactly
-   one place.
+3. **The portal adds its own header and footer; team apps don't.** When the
+   proxy forwards a full page load, it adds one tag to the HTML on the way
+   through: `<script src="/portal-bar.js?v=…" defer>`. That portal-owned script
+   draws the header (the menu) and a footer (the same links, plus "You are in
+   Billing"). Each sits in a Shadow DOM, a sealed-off part of the page, so the
+   portal's styles and the app's styles can't affect each other. They are placed
+   just before and just after `<body>`, outside the part of the page React
+   manages, so React never removes them. The portal home page loads the same
+   script, so every page has the same frame. The `?v=` part is a fingerprint of
+   the script: browsers cache it for a year, and a redeploy that changes it
+   changes the URL.
 4. **Widgets are data, not code.** Each team app offers
    `GET /<path>/api/widget`, which returns JSON in a published format. The
    portal fetches all of them in parallel and draws them itself. Teams control
@@ -121,8 +125,8 @@ sequenceDiagram
         P->>P: check the JSON against the widget format
         P-->>B: stream that tile in
     end
-    B->>P: GET /portal-bar.js, then /api/nav
-    P-->>B: menu script and menu links
+    B->>P: GET /portal-bar.js?v=…, then /api/nav
+    P-->>B: header/footer script and menu links
 ```
 
 ### Opening a team app
@@ -137,7 +141,7 @@ sequenceDiagram
     B->>P: GET /billing (full page)
     P->>T: forwarded
     T-->>P: HTML
-    P-->>B: same HTML + one <script src="/portal-bar.js">
+    P-->>B: same HTML + one <script src="/portal-bar.js?v=…">
     B->>P: GET /billing/_next/... (JS files)
     P->>T: forwarded unchanged
     B->>P: GET /billing/api/invoices

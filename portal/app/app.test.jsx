@@ -12,6 +12,7 @@ const { default: Home, WidgetTile, dynamic } = await import('./page.jsx');
 const { default: Tile } = await import('./Tile.jsx');
 const { default: RootLayout, metadata } = await import('./layout.jsx');
 const { default: PortalError } = await import('./error.jsx');
+const { BAR_SRC } = await import('../lib/portal-bar.js');
 
 const billing = { id: 'billing', name: 'Billing', path: '/billing', origin: 'http://billing:3000' };
 const hr = { id: 'hr', name: 'People', path: '/hr', origin: 'http://hr:3000' };
@@ -101,7 +102,8 @@ test('Tile shows the widget empty message, or a default one', () => {
 test('the layout loads the shared portal menu script and nothing team specific', () => {
   const html = RootLayout({ children: 'page' });
   const [head, body] = html.props.children;
-  expect(head.props.children.props).toEqual({ src: '/portal-bar.js', defer: true });
+  expect(head.props.children.props).toEqual({ src: BAR_SRC, defer: true });
+  expect(BAR_SRC).toMatch(/^\/portal-bar\.js\?v=[0-9a-z]+$/);
   expect(body.props.children.props.children).toBe('page');
   expect(metadata.title).toBe('Company Portal');
 });
