@@ -17,6 +17,13 @@ name: portal-demo
 # creates one user per app with access to its own database only. It runs only
 # on an empty data volume, so after changing users or passwords run
 # `docker compose down -v` (this deletes the data; the apps seed it again).
+#
+# Networks. Each team app sits on its own private network shared only with the
+# portal (app-<name>), plus its own private network to Mongo (db-<name>). Team
+# apps share no network with each other, so one app can't call another app
+# directly; everything goes through the portal and its access check.
+# Adding an app: give it its own app-<name> and db-<name> networks, and add
+# app-<name> to the portal and db-<name> to mongo.
 
 services:
   mongo:
@@ -35,7 +42,8 @@ services:
       - mongo-data:/data/db
       # Runs once on an empty volume: one user per app, own database only.
       - ./mongo/init:/docker-entrypoint-initdb.d:ro,z
-    # No published port: only the team apps talk to Mongo, over the compose network.
+    networks: [db-portal, db-billing, db-hr, db-support]
+    # No published port: the portal and each team app reach Mongo over their own network.
 
   portal:
     build: ./portal
@@ -52,12 +60,13 @@ services:
       AUTH_TOKEN_SECRET: REMOVED # DEV ONLY, master secret
       MONGO_URL: mongodb://portal:REMOVED@mongo:27017/?authSource=portal # DEV ONLY
       MONGO_DB: portal # the portal's own database: app_access grants
+    networks: [db-portal, app-billing, app-hr, app-support]
     # No depends_on: the portal starts without any team app or Mongo. A missing
     # app only shows as an unavailable tile and page; a missing Mongo makes the
     # access check answer "try again" (503) until it is back.
 
-  # Team apps publish no ports: only the portal can reach them, over the compose
-  # network. To open one directly while debugging, use compose.debug.yaml.
+  # Team apps publish no ports: only the portal can reach them, over each app's
+  # own network. To open one directly while debugging, use compose.debug.yaml.
   billing:
     build: ./apps/billing
     restart: unless-stopped
@@ -66,6 +75,7 @@ services:
       MONGO_DB: billing # each team has its own database in the shared Mongo
       # DEV ONLY: this app's own token key (scripts/derive-app-key.mjs billing).
       APP_TOKEN_KEY: REMOVED
+    networks: [app-billing, db-billing]
     depends_on:
       - mongo
 
@@ -77,6 +87,7 @@ services:
       MONGO_DB: hr # each team has its own database in the shared Mongo
       # DEV ONLY: this app's own token key (scripts/derive-app-key.mjs hr).
       APP_TOKEN_KEY: REMOVED
+    networks: [app-hr, db-hr]
     depends_on:
       - mongo
 
@@ -87,8 +98,18 @@ services:
       MONGO_URL: mongodb://support:REMOVED@mongo:27017/?authSource=support # DEV ONLY
       MONGO_DB: support # each team has its own database in the shared Mongo
       # No token key: support has no app hook and relies on the portal's check.
+    networks: [app-support, db-support]
     depends_on:
       - mongo
+
+networks:
+  app-billing:
+  app-hr:
+  app-support:
+  db-portal:
+  db-billing:
+  db-hr:
+  db-support:
 
 volumes:
   mongo-data:

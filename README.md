@@ -483,11 +483,19 @@ every change goes through pull request review with the owner as code owner.
   the user clicking. The Content-Security-Policy below only stops scripts from
   other sites. Removing this needs each app on its own subdomain (for example
   `billing.portal.example`), which is no longer Multi-Zones.
-- **An app can clear a user's session on API calls.** API calls and file
-  requests pass through the portal unchanged (a plain rewrite), so an app could
-  send a `portal_session` cookie there; full page loads filter it out. Apps
-  can't sign a valid session (see the keys above), so the worst effect is
-  signing the user out.
+- **An app can replace a user's session cookie on API calls.** API calls and
+  file requests pass through the portal unchanged (a plain rewrite), so an app
+  could send a `portal_session` cookie there; full page loads filter it out.
+  Apps can't sign a session themselves (see the keys above), but a team member
+  could sign in, copy their own valid session, and have their app hand it to
+  other users. Those users would then be signed in as that team member, until
+  the session expires (up to an hour), or simply be signed out. Removing this
+  needs every request forwarded through a filtering fetch rather than a rewrite.
+- **Team apps can't reach each other, but each can reach the portal's sign-in
+  pages through the browser** (see the first point). On the server side,
+  `compose.yaml` gives every app its own private network shared only with the
+  portal, and its own private network to Mongo, so one app can't call another
+  app's API or database directly.
 - **An app's redirect to another site passes through.** A full page whose app
   answers with a redirect to an outside address sends the browser there.
 - **Sign-out and access changes take a while.** Signing out deletes the cookie
