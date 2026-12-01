@@ -6,3 +6,4 @@ Dockerfile
 vitest.config.mjs
 **/*.test.js
 **/*.test.jsx
+next.config.test.js

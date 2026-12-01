@@ -1,19 +1,22 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-// One version for the header/footer script, taken from its source file at build
-// time and baked into every bundle (pages, route and proxy.js alike). It goes in
-// the script's URL, so a build that changes the script changes the URL.
-const PORTAL_BAR_VERSION = createHash('sha256')
-  .update(readFileSync(new URL('./lib/portal-bar.js', import.meta.url)))
-  .digest('hex')
-  .slice(0, 12);
+// One version for the header/footer script, baked into every bundle (pages,
+// route and proxy.js alike) and used in the script's URL. It covers the
+// script's source and package-lock.json, which pins the Next.js compiler that
+// turns that source into what browsers receive. So a change to either, such as
+// a Next.js upgrade, gives a new URL. Under `next dev` it is "dev" (never cached).
+export function portalBarVersion(read = (file) => readFileSync(new URL(file, import.meta.url))) {
+  const hash = createHash('sha256');
+  for (const file of ['./lib/portal-bar.js', './package-lock.json']) hash.update(read(file));
+  return hash.digest('hex').slice(0, 12);
+}
 
 // Routing to team apps lives in proxy.js, which reads config/apps.json on each
 // request. Nothing about the team apps is fixed at build time.
 export default {
   output: 'standalone',
-  env: { PORTAL_BAR_VERSION },
+  env: { PORTAL_BAR_VERSION: process.env.NODE_ENV === 'production' ? portalBarVersion() : 'dev' },
   experimental: {
     // API calls, JS files and in-app navigation are forwarded by Next itself.
     // A team app that stops answering gets cut off after 10s instead of 30s.
