@@ -19,7 +19,10 @@ test('validateWidget names the problem with a bad widget', () => {
     ['text', /not a widget/],
     [[1, 2], /not a widget/],
     [{ ...good, version: 2 }, /version 2/],
+    [{ ...good, version: '3' }, /version "3"/],
+    [{ ...good, version: { toString: 1 } }, /version unknown/],
     [{ ...good, kind: 'map' }, /kind "map"/],
+    [{ ...good, kind: { toString: {} } }, /kind unknown/],
     [{ ...good, title: '' }, /no title/],
     [{ ...good, title: 5 }, /no title/],
     [{ ...good, items: 'x' }, /no items/],
@@ -108,4 +111,19 @@ test('fetchWidget uses the global fetch by default', async () => {
   // Port 1 refuses connections at once.
   const result = await fetchWidget('http://127.0.0.1:1/api/widget');
   assert.deepEqual(result, { ok: false, error: 'The app could not be reached.' });
+});
+
+test('fetchWidget never throws, even if checking the widget itself fails', async () => {
+  // A getter that throws stands in for any data the checks might trip over.
+  const nasty = { ...good };
+  Object.defineProperty(nasty, 'items', { get() { throw new Error('boom'); }, enumerable: true });
+  const fetchImpl = async () => ({ ok: true, status: 200, json: async () => nasty });
+  assert.deepEqual(await fetchWidget('http://x', { fetchImpl }), { ok: false, error: 'The app sent a widget the portal could not check.' });
+});
+
+test('fetchWidget turns JSON with a broken toString into a tile error, not a crash', async () => {
+  const fetchImpl = async () => new Response('{"version":{"toString":1}}', { headers: { 'content-type': 'application/json' } });
+  const result = await fetchWidget('http://x', { fetchImpl });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /version unknown/);
 });

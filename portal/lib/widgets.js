@@ -23,11 +23,14 @@ function isOptionalPortalPath(v) {
   if (typeof v !== 'string' || !v.startsWith('/') || v.startsWith('//') || /[\s\\\u0000-\u001f\u007f]/.test(v)) {
     return false;
   }
-  try {
-    return new URL(v, PORTAL).origin === PORTAL;
-  } catch {
-    return false;
-  }
+  return new URL(v, PORTAL).origin === PORTAL;
+}
+
+// Team data goes into error messages only as plain text or numbers. Anything
+// else could break the conversion to text, so it is just called "unknown".
+function shown(value) {
+  if (typeof value === 'string') return `"${value.slice(0, 40)}"`;
+  return typeof value === 'number' ? String(value) : 'unknown';
 }
 
 // Returns a plain-words problem, or null when the widget is fine to draw.
@@ -35,8 +38,8 @@ function isOptionalPortalPath(v) {
 // drawing code, so one team's bad data can never take the home page down.
 export function validateWidget(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return 'The app sent something that is not a widget.';
-  if (data.version !== WIDGET_VERSION) return `The app sent widget version ${data.version}; the portal understands version ${WIDGET_VERSION}.`;
-  if (!WIDGET_KINDS.includes(data.kind)) return `The portal cannot draw a widget of kind "${data.kind}".`;
+  if (data.version !== WIDGET_VERSION) return `The app sent widget version ${shown(data.version)}; the portal understands version ${WIDGET_VERSION}.`;
+  if (!WIDGET_KINDS.includes(data.kind)) return `The portal cannot draw a widget of kind ${shown(data.kind)}.`;
   if (typeof data.title !== 'string' || data.title === '') return 'The widget has no title.';
   if (!isOptionalPortalPath(data.link)) return 'The widget link must be a path on the portal, starting with "/".';
   if (!isOptionalString(data.empty)) return 'The widget empty message is not text.';
@@ -52,8 +55,9 @@ export function validateWidget(data) {
   return null;
 }
 
-// Fetches one team's widget. Never throws: a slow, broken or offline app turns
-// into { ok: false, error } so only that tile shows a problem.
+// Fetches one team's widget. Never throws: a slow, broken or offline app, or
+// one that sends data the portal can't check, turns into { ok: false, error }
+// so only that tile shows a problem.
 export async function fetchWidget(url, { timeoutMs = 2000, fetchImpl = fetch } = {}) {
   let res;
   try {
@@ -68,6 +72,11 @@ export async function fetchWidget(url, { timeoutMs = 2000, fetchImpl = fetch } =
   } catch {
     return { ok: false, error: 'The app sent something that is not JSON.' };
   }
-  const problem = validateWidget(data);
+  let problem;
+  try {
+    problem = validateWidget(data);
+  } catch {
+    problem = 'The app sent a widget the portal could not check.';
+  }
   return problem ? { ok: false, error: problem } : { ok: true, widget: data };
 }

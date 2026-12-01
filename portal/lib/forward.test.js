@@ -61,6 +61,12 @@ test('injectBarStream puts the tag in the right place after characters that chan
   expect(await inject(['<title>İ</title></head>'])).toBe(`<title>İ</title>${BAR_TAG}</head>`);
 });
 
+test('injectBarStream accepts whitespace before the closing > of </head>', async () => {
+  expect(await inject(['<head></head >'])).toBe(`<head>${BAR_TAG}</head >`);
+  expect(await inject(['<head></head\n>'])).toBe(`<head>${BAR_TAG}</head\n>`);
+  expect(await inject(['<head><header-thing></headx>'])).toBe('<head><header-thing></headx>');
+});
+
 test('injectBarStream finds </HEAD> split across chunks in any letter case', async () => {
   expect(await inject(['<head></HE', 'AD>'])).toBe(`<head>${BAR_TAG}</HEAD>`);
 });

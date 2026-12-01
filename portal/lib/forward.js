@@ -35,7 +35,8 @@ export function injectBarStream(limit = HEAD_SEARCH_LIMIT) {
       seen += chunk.length;
       // Searched case-insensitively in the original text: lowercasing first can
       // change the text's length (e.g. "İ") and put the tag in the wrong place.
-      const at = text.search(/<\/head>/i);
+      // "</head" then ">" or whitespace: "</head >" is valid HTML too.
+      const at = text.search(/<\/head[\s>]/i);
       if (at !== -1) {
         done = true;
         controller.enqueue(`${text.slice(0, at)}${BAR_TAG}${text.slice(at)}`);
