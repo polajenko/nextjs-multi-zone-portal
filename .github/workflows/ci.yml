@@ -1,0 +1,117 @@
+# The one CI workflow. It runs on every push to main and every pull request:
+#   1. find which app folders changed (scripts/changed-apps.mjs)
+#   2. test and build only those apps, in parallel (app-ci.yml)
+#   3. repository-wide checks: app boundaries and compose.yaml
+#   4. "CI ok" passes when everything that had to run passed
+# Make "CI ok" the only required check in branch protection. Apps that were not
+# changed show as skipped, which "CI ok" accepts, so no check is left waiting.
+# New folders under apps/ are picked up automatically.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A newer push to a pull request replaces the older run; every commit on main is checked.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: Find changed apps
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      apps: ${{ steps.find.outputs.apps }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # full history, to compare against the base
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: List apps to build
+        id: find
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            files=$(git diff --name-only "$BASE_SHA"...HEAD)
+          elif [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            files=$(git diff --name-only "$BEFORE" HEAD)
+          else
+            # First push of a branch, or history was rewritten: build everything.
+            echo "apps=$(node scripts/changed-apps.mjs --all)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          printf 'Changed files:\n%s\n' "$files"
+          echo "apps=$(printf '%s\n' "$files" | node scripts/changed-apps.mjs)" >> "$GITHUB_OUTPUT"
+
+  app:
+    name: App
+    needs: changes
+    if: needs.changes.outputs.apps != '[]'
+    strategy:
+      fail-fast: false # one app failing must not stop the others
+      matrix:
+        app-dir: ${{ fromJSON(needs.changes.outputs.apps) }}
+    uses: ./.github/workflows/app-ci.yml
+    with:
+      app-dir: ${{ matrix.app-dir }}
+
+  boundaries:
+    name: App boundaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: CI script tests (fails below 90% coverage)
+        run: >-
+          node --test --experimental-test-coverage
+          --test-coverage-include=scripts/check-boundaries.mjs
+          --test-coverage-include=scripts/changed-apps.mjs
+          --test-coverage-lines=90 --test-coverage-branches=90 --test-coverage-functions=90
+          scripts/check-boundaries.test.mjs scripts/changed-apps.test.mjs
+      - name: No app reaches into another app's folder
+        run: node scripts/check-boundaries.mjs
+
+  compose:
+    name: compose.yaml is valid
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Validate compose.yaml
+        run: docker compose config --quiet
+
+  ci-ok:
+    name: CI ok
+    if: always()
+    needs: [changes, app, boundaries, compose]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Every job that had to run passed
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "Job results: $RESULTS"
+          if printf '%s' "$RESULTS" | grep -qE '"(failure|cancelled)"'; then
+            echo "A required job failed or was cancelled."
+            exit 1
+          fi

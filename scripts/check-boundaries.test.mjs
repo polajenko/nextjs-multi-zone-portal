@@ -5,7 +5,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { findAppDirs, findImports, findViolations, leavesApp, listCodeFiles, main } from './check-boundaries.mjs';
+import {
+  findAppDirs,
+  findCssImports,
+  findImports,
+  findLocalDependencies,
+  findViolations,
+  leavesApp,
+  listFiles,
+  main,
+  stripComments,
+} from './check-boundaries.mjs';
 
 // Builds a throwaway repository from { 'path/to/file': 'contents' }.
 function repo(files) {
@@ -27,13 +37,55 @@ test('findImports finds every way a file can import another', () => {
     export * from './e.js';
     const f = await import('./f.js');
     const g = require('./g.js');
+    const h = require.resolve('./h.js');
+    const i = await import(\`./i.js\`);
+    const j = new URL('./j.json', import.meta.url);
     import next from 'next/server';
   `;
-  assert.deepEqual(findImports(source), ['./a.js', '../b.js', './side-effect.css', './d.js', './e.js', './f.js', './g.js', 'next/server']);
+  assert.deepEqual(findImports(source).sort(), [
+    '../b.js', './a.js', './d.js', './e.js', './f.js', './g.js', './h.js', './i.js', './j.json', './side-effect.css', 'next/server',
+  ]);
 });
 
-test('findImports ignores words that only look like imports', () => {
+test('findImports checks the fixed start of a template path', () => {
+  assert.deepEqual(findImports('const m = await import(`../hr/${name}.js`);'), ['../hr/']);
+});
+
+test('findImports ignores words that only look like imports, and imports inside comments', () => {
   assert.deepEqual(findImports('const important = 1; // we export data from here'), []);
+  assert.deepEqual(findImports("// require('../../portal/x.js')\n/* import x from '../../hr/x.js' */\nconst y = 1;"), []);
+});
+
+test('stripComments removes comments but keeps strings that contain comment marks', () => {
+  assert.equal(stripComments("a // gone\nb /* gone */ c"), 'a \nb   c');
+  assert.equal(stripComments("const u = 'http://x'; // gone"), "const u = 'http://x'; \n");
+  assert.equal(stripComments('const s = "/* kept */";'), 'const s = "/* kept */";');
+  assert.equal(stripComments('const t = `a // kept`;'), 'const t = `a // kept`;');
+  assert.equal(stripComments("const e = 'it\\'s // kept';"), "const e = 'it\\'s // kept';");
+  assert.equal(stripComments('x /* never closed'), 'x  ');
+  assert.equal(stripComments("'ends with a backslash \\"), "'ends with a backslash \\");
+});
+
+test('findCssImports finds @import and url() paths, with or without quotes', () => {
+  const css = `
+    @import '../../portal/a.css';
+    @import url("./b.css");
+    @import c.css;
+    .x { background: url(../img/d.png); }
+    .y { background: url( 'e.svg' ); }
+    /* @import '../../hr/ignored.css'; */
+  `;
+  assert.deepEqual(findCssImports(css).sort(), ['../../portal/a.css', '../img/d.png', './b.css', './b.css', 'c.css', 'e.svg']);
+});
+
+test('findLocalDependencies lists file: and link: dependencies only', () => {
+  const pkg = JSON.stringify({
+    dependencies: { next: '^16.0.0', shared: 'file:../../portal' },
+    devDependencies: { tools: 'link:../tools', vitest: '^5' },
+    optionalDependencies: { odd: 42 },
+  });
+  assert.deepEqual(findLocalDependencies(pkg), ['../../portal', '../tools']);
+  assert.deepEqual(findLocalDependencies('{"name":"x"}'), []);
 });
 
 test('leavesApp allows package names and paths inside the app, and flags paths outside it', () => {
@@ -61,31 +113,43 @@ test('findAppDirs copes with a repository that has no apps folder or no portal',
   assert.deepEqual(findAppDirs(repo({ 'apps/x/a.js': '' })), [path.join('apps', 'x')]);
 });
 
-test('listCodeFiles skips installed packages, build output and non-code files', () => {
+test('listFiles reads code, CSS and package.json, skipping installed packages and build output', () => {
   const root = repo({
     'app/page.jsx': '',
+    'app/globals.css': '',
     'lib/a.js': '',
     'lib/b.mjs': '',
     'lib/c.cjs': '',
+    'lib/d.ts': '',
+    'lib/e.tsx': '',
+    'package.json': '{}',
     'README.md': '',
     'node_modules/x/index.js': '',
     '.next/server/x.js': '',
     'coverage/x.js': '',
   });
-  const files = listCodeFiles(root).map((f) => path.relative(root, f)).sort();
-  assert.deepEqual(files, [path.join('app', 'page.jsx'), path.join('lib', 'a.js'), path.join('lib', 'b.mjs'), path.join('lib', 'c.cjs')]);
+  const files = listFiles(root).map((f) => path.relative(root, f)).sort();
+  assert.deepEqual(files, [
+    path.join('app', 'globals.css'), path.join('app', 'page.jsx'), path.join('lib', 'a.js'), path.join('lib', 'b.mjs'),
+    path.join('lib', 'c.cjs'), path.join('lib', 'd.ts'), path.join('lib', 'e.tsx'), 'package.json',
+  ]);
 });
 
-test('findViolations reports each import that crosses into another app', () => {
+test('findViolations reports each path that crosses into another app, in any kind of file', () => {
   const root = repo({
     'portal/lib/widgets.js': 'export const x = 1;',
-    'apps/billing/lib/ok.js': "import { a } from './a.js'; import next from 'next';",
+    'apps/billing/lib/ok.js': "import { a } from './a.js'; import next from 'next'; // import '../../../portal/x.js'",
     'apps/billing/lib/bad.js': "import { x } from '../../../portal/lib/widgets.js';",
     'apps/hr/app/page.jsx': "const b = require('../../billing/lib/ok.js');",
+    'apps/hr/app/globals.css': "@import '../../../portal/app/globals.css';",
+    'apps/support/package.json': JSON.stringify({ dependencies: { portal: 'file:../../portal' } }),
   });
-  assert.deepEqual(findViolations(root), [
-    { app: path.join('apps', 'billing'), file: path.join('apps', 'billing', 'lib', 'bad.js'), specifier: '../../../portal/lib/widgets.js' },
-    { app: path.join('apps', 'hr'), file: path.join('apps', 'hr', 'app', 'page.jsx'), specifier: '../../billing/lib/ok.js' },
+  const found = findViolations(root).map((v) => `${v.file} -> ${v.specifier}`);
+  assert.deepEqual(found, [
+    `${path.join('apps', 'billing', 'lib', 'bad.js')} -> ../../../portal/lib/widgets.js`,
+    `${path.join('apps', 'hr', 'app', 'globals.css')} -> ../../../portal/app/globals.css`,
+    `${path.join('apps', 'hr', 'app', 'page.jsx')} -> ../../billing/lib/ok.js`,
+    `${path.join('apps', 'support', 'package.json')} -> ../../portal`,
   ]);
 });
 
@@ -100,8 +164,8 @@ test('main lists every violation and returns 1', () => {
   const root = repo({ 'portal/a.js': '', 'apps/billing/a.js': "import '../../portal/a.js';" });
   const errors = [];
   assert.equal(main(root, { log: () => assert.fail('no OK expected'), error: (m) => errors.push(m) }), 1);
-  assert.match(errors[0], /1 import\(s\) reach outside their app folder/);
-  assert.match(errors[1], /apps.billing.a\.js: imports "\.\.\/\.\.\/portal\/a\.js" from outside apps.billing\//);
+  assert.match(errors[0], /1 path\(s\) reach outside their app folder/);
+  assert.match(errors[1], /apps.billing.a\.js: uses "\.\.\/\.\.\/portal\/a\.js" from outside apps.billing\//);
 });
 
 test('main uses the working directory and the console by default', () => {

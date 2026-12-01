@@ -253,33 +253,34 @@ Current results: every app is at 100%.
 
 ## Continuous integration (GitHub Actions)
 
-Each app is tested and built on its own, only when its own folder changes.
+One workflow, `.github/workflows/ci.yml`, runs on every push to `main` and
+every pull request. It tests and builds only the apps whose folders changed.
 
 ```mermaid
 flowchart LR
-    change([A push or pull request]) --> filter{Which folders changed?}
-    filter -->|apps/billing/...| billing[billing.yml]
-    filter -->|apps/hr/...| hr[hr.yml]
-    filter -->|apps/support/...| support[support.yml]
-    filter -->|portal/...| portal[portal.yml]
-    billing & hr & support & portal --> shared[app-ci.yml<br/>install → tests, 90% gate → build → image]
-    change --> repo[repo-checks.yml<br/>every time]
-    repo --> b[No app imports another app's files]
-    repo --> c[compose.yaml is valid]
+    change([A push or pull request]) --> find[Find changed apps<br/>scripts/changed-apps.mjs]
+    find -->|for each changed app, in parallel| app[app-ci.yml<br/>install → tests, 90% gate → build → image]
+    change --> b[App boundaries<br/>no app reaches into another's folder]
+    change --> c[compose.yaml is valid]
+    app & b & c --> ok{{CI ok}}
 ```
 
-| File | Runs when | Does |
-|---|---|---|
-| `.github/workflows/app-ci.yml` | Called by the four files below | `npm ci`, `npm test` (fails below 90% coverage), `npm run build`, `docker build` |
-| `portal.yml`, `billing.yml`, `hr.yml`, `support.yml` | That app's folder changes (or the shared pipeline does) | Runs the shared pipeline for that one folder |
-| `repo-checks.yml` | Every push and pull request | Fails if any app imports a file from outside its own folder (`scripts/check-boundaries.mjs`), and checks `compose.yaml` |
+| Job | Does |
+|---|---|
+| Find changed apps | Compares the change with `main` and lists the app folders that changed. A change to `.github/workflows/` lists every app. |
+| App (one per changed app) | Runs `app-ci.yml`: `npm ci`, `npm test` (fails below 90% coverage), `npm run build`, `docker build` |
+| App boundaries | Fails if any app reaches a file outside its own folder through imports, CSS or `file:` dependencies (`scripts/check-boundaries.mjs`) |
+| compose.yaml is valid | `docker compose config` |
+| **CI ok** | Passes when every job that had to run passed. Apps that didn't change count as skipped, not failed. |
 
-A change to `apps/billing/` runs Billing's pipeline and the repo checks, and
-nothing else. A change to the shared pipeline runs all four apps.
+A change to `apps/billing/` builds Billing only, plus the two quick
+repository checks.
 
-**Adding an app:** copy `billing.yml` to `<name>.yml` and change the folder,
-the image name and the file's own name in it. The boundary check finds the
-new folder under `apps/` by itself.
+**Branch protection:** require only **CI ok**. Requiring the per-app jobs
+instead would leave a pull request that touches one app waiting forever for
+the others.
+
+**Adding an app:** create its folder under `apps/`. CI finds it automatically.
 
 **Not set up yet:** pushing images to a registry and deploying. Each app's
 pipeline would end with a push of `<app>:<commit>` and a deploy of just that

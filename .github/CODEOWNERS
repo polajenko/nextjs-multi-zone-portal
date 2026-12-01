@@ -1,0 +1,4 @@
+# Every file is owned by the repository owner. With branch protection's
+# "require review from code owners", a pull request from anyone else needs
+# the owner's approval before it can merge.
+* @polajenko
