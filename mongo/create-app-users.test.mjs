@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import vm from 'node:vm';
+
+// Runs the init script the way mongosh does: a plain script with `db`,
+// `process` and `print` in scope.
+const file = new URL('./init/create-app-users.js', import.meta.url);
+const source = readFileSync(file, 'utf8');
+
+function run(env) {
+  const users = [];
+  const printed = [];
+  const db = { getSiblingDB: (name) => ({ createUser: (spec) => users.push({ db: name, ...spec }) }) };
+  vm.runInNewContext(source, { db, process: { env }, print: (m) => printed.push(m) }, { filename: file.pathname });
+  return { users: JSON.parse(JSON.stringify(users)), printed };
+}
+
+test('creates one user per database, with readWrite on its own database only', () => {
+  const { users, printed } = run({ PORTAL_DB_PASSWORD: 'p', BILLING_DB_PASSWORD: 'b', HR_DB_PASSWORD: 'h', SUPPORT_DB_PASSWORD: 's' });
+  assert.deepEqual(users, [
+    { db: 'portal', user: 'portal', pwd: 'p', roles: [{ role: 'readWrite', db: 'portal' }] },
+    { db: 'billing', user: 'billing', pwd: 'b', roles: [{ role: 'readWrite', db: 'billing' }] },
+    { db: 'hr', user: 'hr', pwd: 'h', roles: [{ role: 'readWrite', db: 'hr' }] },
+    { db: 'support', user: 'support', pwd: 's', roles: [{ role: 'readWrite', db: 'support' }] },
+  ]);
+  assert.deepEqual(printed, []);
+});
+
+test('a missing or empty password skips that user with a message, never creates it without one', () => {
+  const { users, printed } = run({ BILLING_DB_PASSWORD: 'b', HR_DB_PASSWORD: '' });
+  assert.deepEqual(users.map((u) => u.user), ['billing']);
+  assert.equal(printed.length, 3);
+  assert.match(printed[0], /no PORTAL_DB_PASSWORD, so no "portal" user was created/);
+});
+
+test('the compose file gives the mongo container a password for every app database', () => {
+  const compose = readFileSync(new URL('../compose.yaml', import.meta.url), 'utf8');
+  for (const name of ['PORTAL', 'BILLING', 'HR', 'SUPPORT']) assert.match(compose, new RegExp(`${name}_DB_PASSWORD: `));
+  assert.match(compose, /\.\/mongo\/init:\/docker-entrypoint-initdb\.d:ro,z/);
+});
+
+test('each service connects as its own user, with the password the init script gives that user', () => {
+  const compose = readFileSync(new URL('../compose.yaml', import.meta.url), 'utf8');
+  for (const name of ['portal', 'billing', 'hr', 'support']) {
+    const pwd = new RegExp(`${name.toUpperCase()}_DB_PASSWORD: (\\S+)`).exec(compose)[1];
+    assert.match(compose, new RegExp(`MONGO_URL: mongodb://${name}:${pwd}@mongo:27017/\\?authSource=${name} `));
+  }
+});
