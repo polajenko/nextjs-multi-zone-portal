@@ -58,15 +58,16 @@ export function injectBarStream(limit = HEAD_SEARCH_LIMIT) {
   });
 }
 
+// Request headers that let the app answer with less than the full page:
+// "not modified", or only part of it (range).
+export const CONDITIONAL_REQUEST_HEADERS = ['if-none-match', 'if-modified-since', 'if-match', 'if-unmodified-since', 'if-range', 'range'];
+
 // Fetches a full page from a team app and adds the portal bar on the way through.
 // Status, cookies and redirects pass through, except a cookie that would replace
 // the portal's own session. `requestHeaders` are the headers sent to the app
 // (by default the browser's own). Never throws: an app that is down or does not
 // start answering in time gets a plain "not available" page. If an app fails
 // after it has started answering, only that page's stream breaks.
-// Request headers that let the app answer "not modified" instead of the page.
-export const CONDITIONAL_REQUEST_HEADERS = ['if-none-match', 'if-modified-since', 'if-match', 'if-unmodified-since', 'if-range'];
-
 export async function forwardPage(
   request,
   target,

@@ -510,6 +510,14 @@ every change goes through pull request review with the owner as code owner.
   point above still applies; and while `compose.debug.yaml` is in use, the apps
   join normal networks and could reach each other through this machine's
   published ports, so use it only on your own machine.
+- **Shared caches may keep an app's build files.** Every request under an app
+  path is checked for access, and the portal marks its answers private so a
+  CDN or company proxy can't hand them to other users: full pages and API
+  answers get `private, no-cache`. The app's own build files
+  (`/<app>/_next/static/...`) keep Next.js's `public` cache header, which the
+  portal can't override on a forwarded file. They hold the app's compiled code,
+  not user data, so the worst case is that someone without access could get
+  that code from a shared cache.
 - **An app's redirect to another site passes through.** A full page whose app
   answers with a redirect to an outside address sends the browser there.
 - **Sign-out and access changes take a while.** Signing out deletes the cookie

@@ -10,7 +10,7 @@ vi.mock('./lib/access.js', async (importOriginal) => ({ ...(await importOriginal
 const { loadApps } = await import('./lib/registry.js');
 const { forwardPage } = await import('./lib/forward.js');
 const { accessFor } = await import('./lib/access.js');
-const { proxy, config } = await import('./proxy.js');
+const { proxy, config, rewriteCacheControl } = await import('./proxy.js');
 const { GET: navGET } = await import('./app/api/nav/route.js');
 const { GET: barGET } = await import('./app/portal-bar.js/route.js');
 
@@ -81,9 +81,19 @@ test('a session is refused when the portal has no usable secret', async () => {
   expect((await proxy(req('/billing/api/invoices', signedIn(BOB, json)))).status).toBe(401);
 });
 
+test('rewriteCacheControl keeps build files private for a year and everything else private and checked', () => {
+  expect(rewriteCacheControl('/billing/_next/static/chunks/a1b2.js')).toBe('private, max-age=31536000, immutable');
+  expect(rewriteCacheControl('/billing/api/invoices')).toBe('private, no-cache');
+  expect(rewriteCacheControl('/billing')).toBe('private, no-cache');
+  // Only the real build folder counts, not a page that merely mentions it.
+  expect(rewriteCacheControl('/billing/docs/_next-static-notes')).toBe('private, no-cache');
+});
+
 test('allowed API calls are rewritten with a token for that app as Bearer and without the session cookie', async () => {
   const res = await proxy(req('/billing/api/invoices?x=1', signedIn(BOB, { ...json, authorization: 'Bearer forged' })));
   expect(res.headers.get('x-middleware-rewrite')).toBe('http://billing:3000/billing/api/invoices?x=1');
+  // No shared cache may keep an answer that was only given after the access check.
+  expect(res.headers.get('cache-control')).toBe('private, no-cache');
   const bearer = res.headers.get('x-middleware-request-authorization');
   expect(bearerUser(bearer, 'billing')).toEqual({ sub: 'bob', name: 'bob', roles: ['billing'] });
   // Not the session token, and useless as a session or for another app.

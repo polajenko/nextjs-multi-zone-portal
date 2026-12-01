@@ -43,7 +43,18 @@ export async function proxy(request) {
   const target = new URL(`${pathname}${search}`, app.origin);
   const requestHeaders = headersForApp(request.headers, appToken(session.user, app.id));
   if (page) return forwardPage(request, target, { requestHeaders });
-  return NextResponse.rewrite(target, { request: { headers: requestHeaders } });
+  const response = NextResponse.rewrite(target, { request: { headers: requestHeaders } });
+  // Everything here was served after the access check, so no shared cache (a
+  // CDN or company proxy) may keep it for other users.
+  response.headers.set('cache-control', rewriteCacheControl(pathname));
+  return response;
+}
+
+// Build files under /_next/static have content-hashed names, so the browser may
+// keep them for a year, privately. Anything else (API answers, in-app
+// navigation data) must be checked again each time.
+export function rewriteCacheControl(pathname) {
+  return /\/_next\/static\//.test(pathname) ? 'private, max-age=31536000, immutable' : 'private, no-cache';
 }
 
 function refuse(page, status, title, message, cookieHeader) {
