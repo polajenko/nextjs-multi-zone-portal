@@ -34,6 +34,10 @@ test('validateWidget names the problem with a bad widget', () => {
     [{ ...good, items: [{ label: 'x', href: 7 }] }, /item link must be a path/],
     [{ ...good, items: [{ label: 'x', href: 'javascript:alert(1)' }] }, /item link must be a path/],
     [{ ...good, items: [{ label: 'x', href: '/\\evil.example' }] }, /item link must be a path/],
+    [{ ...good, items: [{ label: 'x', href: '/\t/evil.example' }] }, /item link must be a path/],
+    [{ ...good, items: [{ label: 'x', href: '/\n/evil.example' }] }, /item link must be a path/],
+    [{ ...good, items: [{ label: 'x', href: '/ok\u0000' }] }, /item link must be a path/],
+    [{ ...good, link: '/a b' }, /link must be a path/],
     [{ ...good, items: [{ label: 'x', value: { nested: true } }] }, /value is not text or a number/],
     [{ ...good, items: [{ label: 'x', value: Number.NaN }] }, /value is not text or a number/],
   ];

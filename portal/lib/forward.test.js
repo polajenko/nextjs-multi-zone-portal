@@ -53,6 +53,10 @@ test('injectBarStream adds the tag only once and passes later chunks straight on
   expect(await inject(['<head></head>', '<p></head></p>'])).toBe(`<head>${BAR_TAG}</head><p></head></p>`);
 });
 
+test('injectBarStream finds </HEAD> in any letter case', async () => {
+  expect(await inject(['<HTML><HEAD></HEAD>'])).toBe(`<HTML><HEAD>${BAR_TAG}</HEAD>`);
+});
+
 test('injectBarStream leaves a page without a head unchanged, including short pages', async () => {
   expect(await inject(['just ', 'text'])).toBe('just text');
   expect(await inject(['ab'])).toBe('ab');
@@ -101,6 +105,15 @@ test('forwardPage passes a non-HTML answer through untouched', async () => {
   expect(await res.text()).toBe('{"a":1}');
 });
 
+test('forwardPage edits UTF-8 pages and leaves pages in other charsets alone', async () => {
+  const page = (type) => async () => new Response('<head></head>', { headers: { 'content-type': type } });
+  const body = async (type) => (await forwardPage(request(), target, { fetchImpl: page(type) })).text();
+  expect(await body('text/html; charset=UTF-8')).toContain(BAR_TAG);
+  expect(await body('text/html; charset="utf-8"')).toContain(BAR_TAG);
+  expect(await body('text/html')).toContain(BAR_TAG);
+  expect(await body('text/html; charset=iso-8859-1')).toBe('<head></head>');
+});
+
 test('forwardPage treats an answer with no content type as not HTML', async () => {
   const res = await forwardPage(request(), target, { fetchImpl: async () => new Response('</head>') });
   expect(await res.text()).toBe('</head>');
@@ -123,6 +136,8 @@ test('forwardPage points a redirect to the app\'s internal address back through 
   // Only the exact internal origin is rewritten, not one that merely starts the same.
   expect(await locationAfter('http://billing:30001/x')).toBe('http://billing:30001/x');
   expect(await locationAfter('https://login.example.com/x')).toBe('https://login.example.com/x');
+  // A malformed location is passed on as it is, never thrown.
+  expect(await locationAfter('http://[')).toBe('http://[');
 });
 
 test('forwardPage sends an empty forwarded host when the request has none', async () => {

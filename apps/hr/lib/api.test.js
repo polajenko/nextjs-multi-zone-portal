@@ -23,11 +23,15 @@ test('fetchList refuses a successful answer that is not a list', async () => {
   await expect(fetchList('/x', answer(200, 'not json'))).rejects.toThrow('does not understand');
 });
 
-test('fetchList passes on a network failure', async () => {
+test('fetchList explains a network failure in plain words', async () => {
   const fetchImpl = vi.fn(async () => {
     throw new TypeError('Failed to fetch');
   });
-  await expect(fetchList('/x', fetchImpl)).rejects.toThrow('Failed to fetch');
+  await expect(fetchList('/x', fetchImpl)).rejects.toThrow('Could not reach the server. Check your connection and try again.');
+});
+
+test('fetchList ignores an error field that is not text', async () => {
+  await expect(fetchList('/x', answer(500, { error: { code: 1 } }))).rejects.toThrow('(HTTP 500)');
 });
 
 test('fetchList uses the global fetch by default', async () => {

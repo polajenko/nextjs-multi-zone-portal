@@ -33,7 +33,7 @@ export function injectBarStream(limit = HEAD_SEARCH_LIMIT) {
       if (done) return controller.enqueue(chunk);
       const text = carry + chunk;
       seen += chunk.length;
-      const at = text.indexOf(MARKER);
+      const at = text.toLowerCase().indexOf(MARKER);
       if (at !== -1) {
         done = true;
         controller.enqueue(`${text.slice(0, at)}${BAR_TAG}${text.slice(at)}`);
@@ -86,11 +86,18 @@ export async function forwardPage(request, target, { fetchImpl = fetch, log = co
   // A redirect to the app's internal address must point back through the portal.
   const location = out.get('location');
   if (location) {
-    const url = new URL(location, target);
-    if (url.origin === target.origin) out.set('location', `${url.pathname}${url.search}${url.hash}`);
+    try {
+      const url = new URL(location, target);
+      if (url.origin === target.origin) out.set('location', `${url.pathname}${url.search}${url.hash}`);
+    } catch {
+      // Not a valid URL: pass it on unchanged and let the browser decide.
+    }
   }
 
-  const isHtml = (out.get('content-type') ?? '').includes('text/html');
+  // Only UTF-8 pages are edited (the default for Next.js). Re-encoding a page in
+  // another charset as UTF-8 would garble it, so those pass through without the menu.
+  const type = (out.get('content-type') ?? '').toLowerCase();
+  const isHtml = type.includes('text/html') && (!type.includes('charset=') || /charset="?utf-8/.test(type));
   const body =
     isHtml && upstream.body
       ? upstream.body

@@ -13,8 +13,15 @@ export const WIDGET_KINDS = ['metric-list', 'list'];
 
 const isOptionalString = (v) => v === undefined || typeof v === 'string';
 // Links in a widget must stay on the portal: a path like "/billing?x=1", never
-// "https://…", "//other-site" or "javascript:…".
-const isOptionalPortalPath = (v) => v === undefined || (typeof v === 'string' && /^\/(?![/\\])/.test(v));
+// "https://…", "//other-site" or "javascript:…". Browsers drop tabs and line
+// breaks from links and treat "\" like "/", so those are refused outright, and
+// the result is parsed the way a browser would to confirm it stays on the portal.
+const PORTAL = 'http://portal.invalid';
+function isOptionalPortalPath(v) {
+  if (v === undefined) return true;
+  if (typeof v !== 'string' || !v.startsWith('/') || /[\s\\\u0000-\u001f\u007f]/.test(v)) return false;
+  return new URL(v, PORTAL).origin === PORTAL;
+}
 
 // Returns a plain-words problem, or null when the widget is fine to draw.
 // Strict on purpose: anything that passes here cannot break the portal's

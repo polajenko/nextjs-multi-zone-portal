@@ -200,7 +200,7 @@ two. Check problems with `docker compose logs portal`.
   other sites are refused, so a team's data can't send users somewhere unexpected.
 
 This format is the only contract between the portal and a team app. A new kind
-is added once, in `portal/app/Tile.js` and `portal/lib/widgets.js`, and then
+is added once, in `portal/app/Tile.jsx` and `portal/lib/widgets.js`, and then
 every team can use it.
 
 ## Adding a fourth team app
