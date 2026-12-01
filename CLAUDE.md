@@ -53,7 +53,7 @@ node --test scripts/check-boundaries.test.mjs scripts/changed-apps.test.mjs
 - Only the portal holds the master secret `AUTH_TOKEN_SECRET`. Session tokens and each app's tokens are signed with keys derived from it (`lib/jwt.js`: `sessionKey`, `appKey`); an app that checks tokens gets only its own key as `APP_TOKEN_KEY` (`node scripts/derive-app-key.mjs <id>`).
 - Mongo requires auth: one user per app with readWrite on its own database only, created by `mongo/init/create-app-users.js` on an empty volume (`docker compose down -v` to re-run it).
 - Apps never see the session token (its `aud` is `portal-session`, accepted only by the portal). For each forwarded request and widget fetch the portal strips `portal_session` and signs a separate 5-minute token whose `aud` is that app's id, sent as `Authorization: Bearer`. An app checking tokens accepts only its own id.
-- Team apps publish no ports in `compose.yaml`; only the portal is reachable. `compose.debug.yaml` publishes them on 127.0.0.1 for debugging only.
+- Team apps publish no ports and sit on `internal: true` networks (one per app, shared only with the portal, plus one per app to Mongo), so they cannot reach each other, this machine or the internet. Only the portal is on the normal `edge` network. `compose.debug.yaml` publishes them on 127.0.0.1 for debugging only and weakens that isolation while in use.
 - **App hook is optional**: an app may add `proxy.js` + `access.js` + `lib/auth.js` (billing and hr do; support deliberately does not) to verify the token itself and apply its own `authorize(user, request)`. Never make CI require it.
 
 ## CI and repository

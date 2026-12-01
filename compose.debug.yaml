@@ -1,17 +1,32 @@
 # DEBUGGING ONLY: publishes the team apps on this machine so you can open one
 # directly, without the portal. Never use this for anything shared or deployed.
-# The apps are bound to 127.0.0.1, so other machines (including over Tailscale)
-# still can't reach them.
 #
 #   docker compose -f compose.yaml -f compose.debug.yaml up -d
 #   docker compose up -d     # back to normal: team apps unreachable again
+#
+# What this gives up while it is on:
+# - The ports are bound to 127.0.0.1, so other machines (including over
+#   Tailscale) still can't reach them, but anything on this machine can.
+# - Publishing a port needs a normal network, so each app also joins its own
+#   debug-<name> network. Containers on a normal network can reach this
+#   machine's published ports, so one team app could call another through
+#   them, bypassing the portal. The isolation in compose.yaml only holds
+#   without this file.
 services:
   billing:
+    networks: [app-billing, db-billing, debug-billing]
     ports:
       - "127.0.0.1:3001:3000"
   hr:
+    networks: [app-hr, db-hr, debug-hr]
     ports:
       - "127.0.0.1:3002:3000"
   support:
+    networks: [app-support, db-support, debug-support]
     ports:
       - "127.0.0.1:3003:3000"
+
+networks:
+  debug-billing: {}
+  debug-hr: {}
+  debug-support: {}

@@ -22,8 +22,13 @@ name: portal-demo
 # portal (app-<name>), plus its own private network to Mongo (db-<name>). Team
 # apps share no network with each other, so one app can't call another app
 # directly; everything goes through the portal and its access check.
-# Adding an app: give it its own app-<name> and db-<name> networks, and add
-# app-<name> to the portal and db-<name> to mongo.
+# Every app-* and db-* network is `internal: true`: no traffic leaves it, not
+# to other networks, not to this machine and not to the internet. Docker and
+# Podman both enforce that (Podman does not keep plain networks apart on its
+# own). Only `edge` is a normal network, and only the portal is on it, for its
+# published port. The apps need no internet access.
+# Adding an app: give it its own app-<name> and db-<name> networks (both
+# internal), and add app-<name> to the portal and db-<name> to mongo.
 
 services:
   mongo:
@@ -49,6 +54,8 @@ services:
     build: ./portal
     restart: unless-stopped
     ports:
+      # All interfaces, so phones on the same tailnet or LAN can open it. Use
+      # "127.0.0.1:3000:3000" to keep it to this machine only.
       - "3000:3000"
     volumes:
       # The app registry, read on every request. Edit portal/config/apps.json to add,
@@ -60,7 +67,7 @@ services:
       AUTH_TOKEN_SECRET: REMOVED # DEV ONLY, master secret
       MONGO_URL: mongodb://portal:REMOVED@mongo:27017/?authSource=portal # DEV ONLY
       MONGO_DB: portal # the portal's own database: app_access grants
-    networks: [db-portal, app-billing, app-hr, app-support]
+    networks: [edge, db-portal, app-billing, app-hr, app-support]
     # No depends_on: the portal starts without any team app or Mongo. A missing
     # app only shows as an unavailable tile and page; a missing Mongo makes the
     # access check answer "try again" (503) until it is back.
@@ -103,13 +110,14 @@ services:
       - mongo
 
 networks:
-  app-billing:
-  app-hr:
-  app-support:
-  db-portal:
-  db-billing:
-  db-hr:
-  db-support:
+  edge: {} # the only normal network: the portal's published port
+  app-billing: { internal: true }
+  app-hr: { internal: true }
+  app-support: { internal: true }
+  db-portal: { internal: true }
+  db-billing: { internal: true }
+  db-hr: { internal: true }
+  db-support: { internal: true }
 
 volumes:
   mongo-data:

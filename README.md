@@ -500,11 +500,14 @@ every change goes through pull request review with the owner as code owner.
   other users. Those users would then be signed in as that team member, until
   the session expires (up to an hour), or simply be signed out. Removing this
   needs every request forwarded through a filtering fetch rather than a rewrite.
-- **Team apps can't reach each other, but each can reach the portal's sign-in
-  pages through the browser** (see the first point). On the server side,
-  `compose.yaml` gives every app its own private network shared only with the
-  portal, and its own private network to Mongo, so one app can't call another
-  app's API or database directly.
+- **On the server side, team apps can't reach each other.** `compose.yaml`
+  gives every app its own internal network shared only with the portal, and
+  its own internal network to Mongo, so one app can't call another app's API
+  or database directly. "Internal" means no traffic leaves the network, which
+  both Docker and Podman enforce. Two exceptions: in the browser, the first
+  point above still applies; and while `compose.debug.yaml` is in use, the apps
+  join normal networks and could reach each other through this machine's
+  published ports, so use it only on your own machine.
 - **An app's redirect to another site passes through.** A full page whose app
   answers with a redirect to an outside address sends the browser there.
 - **Sign-out and access changes take a while.** Signing out deletes the cookie
