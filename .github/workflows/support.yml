@@ -1,0 +1,30 @@
+# Runs only when files in apps/support/ (or the shared pipeline) change, so this app
+# is tested and built on its own, independently of the other apps.
+name: Support
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/support/**'
+      - '.github/workflows/app-ci.yml'
+      - '.github/workflows/support.yml'
+  pull_request:
+    paths:
+      - 'apps/support/**'
+      - '.github/workflows/app-ci.yml'
+      - '.github/workflows/support.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: support-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    uses: ./.github/workflows/app-ci.yml
+    with:
+      app-dir: apps/support
+      image-name: portal-demo/support

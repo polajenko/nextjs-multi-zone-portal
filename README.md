@@ -251,6 +251,40 @@ cd portal && npm ci && npm test        # same in apps/billing, apps/hr, apps/sup
 
 Current results: every app is at 100%.
 
+## Continuous integration (GitHub Actions)
+
+Each app is tested and built on its own, only when its own folder changes.
+
+```mermaid
+flowchart LR
+    change([A push or pull request]) --> filter{Which folders changed?}
+    filter -->|apps/billing/...| billing[billing.yml]
+    filter -->|apps/hr/...| hr[hr.yml]
+    filter -->|apps/support/...| support[support.yml]
+    filter -->|portal/...| portal[portal.yml]
+    billing & hr & support & portal --> shared[app-ci.yml<br/>install → tests, 90% gate → build → image]
+    change --> repo[repo-checks.yml<br/>every time]
+    repo --> b[No app imports another app's files]
+    repo --> c[compose.yaml is valid]
+```
+
+| File | Runs when | Does |
+|---|---|---|
+| `.github/workflows/app-ci.yml` | Called by the four files below | `npm ci`, `npm test` (fails below 90% coverage), `npm run build`, `docker build` |
+| `portal.yml`, `billing.yml`, `hr.yml`, `support.yml` | That app's folder changes (or the shared pipeline does) | Runs the shared pipeline for that one folder |
+| `repo-checks.yml` | Every push and pull request | Fails if any app imports a file from outside its own folder (`scripts/check-boundaries.mjs`), and checks `compose.yaml` |
+
+A change to `apps/billing/` runs Billing's pipeline and the repo checks, and
+nothing else. A change to the shared pipeline runs all four apps.
+
+**Adding an app:** copy `billing.yml` to `<name>.yml` and change the folder,
+the image name and the file's own name in it. The boundary check finds the
+new folder under `apps/` by itself.
+
+**Not set up yet:** pushing images to a registry and deploying. Each app's
+pipeline would end with a push of `<app>:<commit>` and a deploy of just that
+app. That needs your registry and hosting details.
+
 ## Signing in with Microsoft Entra ID (not built yet)
 
 The portal is the natural place for sign-in, and the rules above still hold:

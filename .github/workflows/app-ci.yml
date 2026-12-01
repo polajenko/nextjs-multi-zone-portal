@@ -1,0 +1,50 @@
+# Shared pipeline for one app folder: install, unit tests (which fail below
+# 90% coverage), Next.js build, container image build. Each app's own workflow
+# file calls this with its folder, so every app is checked the same way.
+name: App CI (shared)
+
+on:
+  workflow_call:
+    inputs:
+      app-dir:
+        description: The app's folder, e.g. apps/billing
+        required: true
+        type: string
+      image-name:
+        description: Name for the container image, e.g. portal-demo/billing
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    name: Test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ${{ inputs.app-dir }}
+    env:
+      IMAGE: ${{ inputs.image-name }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22 # matches the Dockerfiles
+          cache: npm
+          cache-dependency-path: ${{ inputs.app-dir }}/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Unit tests (fails below 90% coverage)
+        run: npm test
+
+      - name: Next.js production build
+        run: npm run build
+
+      - name: Container image
+        run: docker build --tag "$IMAGE:$GITHUB_SHA" .

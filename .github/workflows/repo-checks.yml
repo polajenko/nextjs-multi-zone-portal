@@ -1,0 +1,42 @@
+# Checks that cover the whole repository, on every push and pull request.
+name: Repo checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repo-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  boundaries:
+    name: App boundaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Boundary checker tests (fails below 90% coverage)
+        run: >-
+          node --test --experimental-test-coverage
+          --test-coverage-include=scripts/check-boundaries.mjs
+          --test-coverage-lines=90 --test-coverage-branches=90 --test-coverage-functions=90
+          scripts/check-boundaries.test.mjs
+      - name: No app imports from another app's folder
+        run: node scripts/check-boundaries.mjs
+
+  compose:
+    name: compose.yaml is valid
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate compose.yaml
+        run: docker compose config --quiet
