@@ -19,8 +19,15 @@ const isOptionalString = (v) => v === undefined || typeof v === 'string';
 const PORTAL = 'http://portal.invalid';
 function isOptionalPortalPath(v) {
   if (v === undefined) return true;
-  if (typeof v !== 'string' || !v.startsWith('/') || /[\s\\\u0000-\u001f\u007f]/.test(v)) return false;
-  return new URL(v, PORTAL).origin === PORTAL;
+  // "//" starts a link to another site, so it is refused before parsing.
+  if (typeof v !== 'string' || !v.startsWith('/') || v.startsWith('//') || /[\s\\\u0000-\u001f\u007f]/.test(v)) {
+    return false;
+  }
+  try {
+    return new URL(v, PORTAL).origin === PORTAL;
+  } catch {
+    return false;
+  }
 }
 
 // Returns a plain-words problem, or null when the widget is fine to draw.

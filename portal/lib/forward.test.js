@@ -57,6 +57,14 @@ test('injectBarStream finds </HEAD> in any letter case', async () => {
   expect(await inject(['<HTML><HEAD></HEAD>'])).toBe(`<HTML><HEAD>${BAR_TAG}</HEAD>`);
 });
 
+test('injectBarStream puts the tag in the right place after characters that change length when lowercased', async () => {
+  expect(await inject(['<title>İ</title></head>'])).toBe(`<title>İ</title>${BAR_TAG}</head>`);
+});
+
+test('injectBarStream finds </HEAD> split across chunks in any letter case', async () => {
+  expect(await inject(['<head></HE', 'AD>'])).toBe(`<head>${BAR_TAG}</HEAD>`);
+});
+
 test('injectBarStream leaves a page without a head unchanged, including short pages', async () => {
   expect(await inject(['just ', 'text'])).toBe('just text');
   expect(await inject(['ab'])).toBe('ab');
@@ -111,7 +119,9 @@ test('forwardPage edits UTF-8 pages and leaves pages in other charsets alone', a
   expect(await body('text/html; charset=UTF-8')).toContain(BAR_TAG);
   expect(await body('text/html; charset="utf-8"')).toContain(BAR_TAG);
   expect(await body('text/html')).toContain(BAR_TAG);
+  expect(await body('text/html; charset=utf8')).toContain(BAR_TAG);
   expect(await body('text/html; charset=iso-8859-1')).toBe('<head></head>');
+  expect(await body('text/html; charset=utf-8x')).toBe('<head></head>');
 });
 
 test('forwardPage treats an answer with no content type as not HTML', async () => {

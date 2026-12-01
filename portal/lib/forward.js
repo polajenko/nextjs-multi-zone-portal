@@ -33,7 +33,9 @@ export function injectBarStream(limit = HEAD_SEARCH_LIMIT) {
       if (done) return controller.enqueue(chunk);
       const text = carry + chunk;
       seen += chunk.length;
-      const at = text.toLowerCase().indexOf(MARKER);
+      // Searched case-insensitively in the original text: lowercasing first can
+      // change the text's length (e.g. "İ") and put the tag in the wrong place.
+      const at = text.search(/<\/head>/i);
       if (at !== -1) {
         done = true;
         controller.enqueue(`${text.slice(0, at)}${BAR_TAG}${text.slice(at)}`);
@@ -97,7 +99,7 @@ export async function forwardPage(request, target, { fetchImpl = fetch, log = co
   // Only UTF-8 pages are edited (the default for Next.js). Re-encoding a page in
   // another charset as UTF-8 would garble it, so those pass through without the menu.
   const type = (out.get('content-type') ?? '').toLowerCase();
-  const isHtml = type.includes('text/html') && (!type.includes('charset=') || /charset="?utf-8/.test(type));
+  const isHtml = type.includes('text/html') && (!type.includes('charset=') || /charset="?utf-?8"?(;|\s|$)/.test(type));
   const body =
     isHtml && upstream.body
       ? upstream.body
