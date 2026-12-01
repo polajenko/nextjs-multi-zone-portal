@@ -58,7 +58,7 @@ export function mountPortalBar({ document, fetch, pathname, search = '', hash = 
                        border: 1px solid var(--c-header-line, #8888); border-radius: var(--t-radius-button, 6px); padding: 0 .75rem; cursor: pointer; }
         select { padding-right: .4rem; }
         select option { color: var(--c-ink, CanvasText); background: var(--c-surface, Canvas); }
-        a:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--c-brand-text, currentColor); outline-offset: 2px; }
+        a:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
         .auth form { margin: 0; }
       </style>
       <div class="frame" data-theme="${look.theme}" data-mode="${look.mode}">${html}</div>`;

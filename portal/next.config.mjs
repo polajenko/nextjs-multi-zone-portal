@@ -3,13 +3,16 @@ import { readFileSync } from 'node:fs';
 import { contentSecurityPolicy } from './lib/csp.js';
 
 // One version for the header/footer script, baked into every bundle (pages,
-// route and proxy.js alike) and used in the script's URL. It covers the
-// script's source and package-lock.json, which pins the Next.js compiler that
-// turns that source into what browsers receive. So a change to either, such as
-// a Next.js upgrade, gives a new URL. Under `next dev` it is "dev" (never cached).
+// route and proxy.js alike) and used in the script's URL. It covers every file
+// whose content ends up in the script (its source, the theme list and the theme
+// cookie rules) and package-lock.json, which pins the Next.js compiler that
+// turns that source into what browsers receive. So a change to any of them,
+// such as a new theme or a Next.js upgrade, gives a new URL. Under `next dev`
+// it is "dev" (never cached).
+export const VERSIONED_FILES = ['./lib/portal-bar.js', './lib/theme.js', './themes/index.js', './package-lock.json'];
 export function portalBarVersion(read = (file) => readFileSync(new URL(file, import.meta.url))) {
   const hash = createHash('sha256');
-  for (const file of ['./lib/portal-bar.js', './package-lock.json']) hash.update(read(file));
+  for (const file of VERSIONED_FILES) hash.update(read(file));
   return hash.digest('hex').slice(0, 12);
 }
 

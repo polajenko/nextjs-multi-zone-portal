@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { portalBarVersion } from './next.config.mjs';
+import { VERSIONED_FILES, portalBarVersion } from './next.config.mjs';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -55,4 +55,12 @@ test('every portal page gets the Content-Security-Policy; only a dev server may 
   vi.stubEnv('NODE_ENV', 'development');
   const [devRule] = await (await import('./next.config.mjs')).default.headers();
   expect(devRule.headers[0].value).toContain("script-src 'self' 'unsafe-inline' 'unsafe-eval'");
+});
+
+test('the script version changes when the theme list or the theme cookie rules change', () => {
+  const read = (overrides) => (file) => overrides[file] ?? `contents of ${file}`;
+  const base = portalBarVersion(read({}));
+  expect(portalBarVersion(read({ './themes/index.js': 'a fourth theme' }))).not.toBe(base);
+  expect(portalBarVersion(read({ './lib/theme.js': 'new cookie rules' }))).not.toBe(base);
+  expect(VERSIONED_FILES).toEqual(['./lib/portal-bar.js', './lib/theme.js', './themes/index.js', './package-lock.json']);
 });
