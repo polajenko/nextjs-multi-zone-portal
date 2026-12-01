@@ -23,12 +23,17 @@ name: portal-demo
 # apps share no network with each other, so one app can't call another app
 # directly; everything goes through the portal and its access check.
 # Every app-* and db-* network is `internal: true`: no traffic leaves it, not
-# to other networks, not to this machine and not to the internet. Docker and
-# Podman both enforce that (Podman does not keep plain networks apart on its
-# own). Only `edge` is a normal network, and only the portal is on it, for its
+# to other networks, not to this machine and not to the internet. Verified on
+# Docker. Podman also blocks internal networks from other networks and the
+# internet (it does not keep plain networks apart on its own), but an app may
+# still reach a service on the host listening on all interfaces through the
+# network's gateway: untested, so check it before relying on it there. Only `edge` is a normal network, and only the portal is on it, for its
 # published port. The apps need no internet access.
 # Adding an app: give it its own app-<name> and db-<name> networks (both
 # internal), and add app-<name> to the portal and db-<name> to mongo.
+# After changing any network, run `docker compose down` and then `up -d`
+# (no -v, the data stays): a plain `up` can leave an unchanged container on the
+# old networks, where names like "mongo" no longer resolve.
 
 services:
   mongo:

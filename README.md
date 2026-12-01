@@ -503,8 +503,10 @@ every change goes through pull request review with the owner as code owner.
 - **On the server side, team apps can't reach each other.** `compose.yaml`
   gives every app its own internal network shared only with the portal, and
   its own internal network to Mongo, so one app can't call another app's API
-  or database directly. "Internal" means no traffic leaves the network, which
-  both Docker and Podman enforce. Two exceptions: in the browser, the first
+  or database directly. "Internal" means no traffic leaves the network
+  (verified on Docker; on Podman, an app may still reach a host service that
+  listens on all interfaces through the network's gateway, untested). Two
+  exceptions: in the browser, the first
   point above still applies; and while `compose.debug.yaml` is in use, the apps
   join normal networks and could reach each other through this machine's
   published ports, so use it only on your own machine.

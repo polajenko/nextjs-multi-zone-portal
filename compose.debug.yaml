@@ -10,8 +10,9 @@
 # - Publishing a port needs a normal network, so each app also joins its own
 #   debug-<name> network. Containers on a normal network can reach this
 #   machine's published ports, so one team app could call another through
-#   them, bypassing the portal. The isolation in compose.yaml only holds
-#   without this file.
+#   them, bypassing the portal. On Podman the debug networks are also routed
+#   to each other, so an app could reach another app on any port. The
+#   isolation in compose.yaml only holds without this file.
 services:
   billing:
     networks: [app-billing, db-billing, debug-billing]
