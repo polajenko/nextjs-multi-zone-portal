@@ -8,9 +8,9 @@ Two rules shape everything here:
 
 - **Team apps know nothing about the portal.** No portal imports, no portal
   URLs, no portal APIs. Open a team app on its own port and it works on its own.
-- **The portal knows almost nothing about team apps.** For each app it knows four
-  things from a JSON file (name, path, internal address, id), plus a shared
-  widget format.
+- **The portal knows almost nothing about team apps.** For each app it knows a
+  few things from a JSON file (name, path, internal address, id, and optionally
+  which roles may open it), plus a shared widget format.
 
 Five containers:
 
@@ -20,7 +20,7 @@ Five containers:
 | `billing` | Billing team app, served under `/billing` | 3001 (direct, no portal) |
 | `hr` | HR team app, served under `/hr` | 3002 (direct) |
 | `support` | Support team app, served under `/support` | 3003 (direct) |
-| `mongo` | One shared MongoDB server. Each team has its own database in it. | not published |
+| `mongo` | One shared MongoDB server. Each team has its own database in it; the portal has one too (`portal`, for access grants). | not published |
 
 ## Run it
 
@@ -163,6 +163,8 @@ own tile or page:
 | App sends bad widget data | That tile explains the problem. The portal checks the data strictly before drawing (text, numbers, and links that must stay on the portal), so bad data can't break the page. |
 | App breaks halfway through a page | Only that page stops loading. The portal adds its menu while the page streams through, so it never holds a whole page in memory. |
 | Registry file has a typo | The portal keeps using the last good version and logs the problem once. |
+| Mongo is down (or the access hook throws) | The access check fails closed: no apps for anyone whose answer isn't cached. Pages under an app path get a "try again" page (HTTP 503) with the portal menu, API calls a 503 JSON error, the menu shows only Home, and the home page says the check is unavailable. Each check waits up to 3 seconds for Mongo. Sign-in and the rest of the portal keep working, and access comes back on the next request after Mongo returns. |
+| `AUTH_TOKEN_SECRET` missing or shorter than 32 characters | Sign-in is refused with that message (HTTP 503), no token is ever signed with a weak key, and every existing token is refused. |
 
 The portal container doesn't even wait for team apps to start. It has no
 `depends_on` for them.
@@ -173,12 +175,16 @@ The portal container doesn't even wait for team apps to start. It has no
 
 ```json
 [
-  { "id": "billing", "name": "Billing", "path": "/billing", "origin": "http://billing:3000" }
+  { "id": "billing", "name": "Billing", "path": "/billing", "origin": "http://billing:3000", "roles": ["billing", "admin"] }
 ]
 ```
 
 - `path` is where the app lives in the portal. It must match the app's `basePath`.
+  `/api` and `/sign-in` belong to the portal.
 - `origin` is where the portal's server reaches the app on the container network.
+- `roles` (optional) is a list of role names. The example access hook lets
+  users with one of them in; no `roles` means every signed-in user. See
+  [Sign-in and access control](#sign-in-and-access-control).
 
 The portal reads this file **while it runs**. Compose mounts the folder into the
 container, so edits take effect on the next request, with no rebuild and no
@@ -286,26 +292,172 @@ the others.
 pipeline would end with a push of `<app>:<commit>` and a deploy of just that
 app. That needs your registry and hosting details.
 
-## Signing in with Microsoft Entra ID (not built yet)
+## Sign-in and access control
 
-The portal is the natural place for sign-in, and the rules above still hold:
+**Bottom line: the portal decides who may open which app, and team apps are
+only reachable through the portal.** An app may add its own check on top, but
+it doesn't have to.
 
-1. The portal signs the user in with Entra ID (OpenID Connect, for example with
-   Auth.js or MSAL) and keeps a session cookie on its own domain. Today the
-   proxy forwards the browser's cookies to team apps unchanged, so at that
-   point it must strip the portal's session cookie before forwarding.
-2. When the proxy forwards a request, it adds the user's access token as an
-   `Authorization: Bearer` header. When the portal fetches widgets, it does the same.
-3. Each team app checks that token against Entra's public keys (issuer,
-   audience, expiry) and decides what the user may see, for example from Entra
-   app roles. A team app trusts Entra, not the portal. Opened directly, it
-   simply asks for a token.
-4. The registry can gain a `roles` field so the portal hides tiles and menu
-   entries the user can't open.
+| Piece | Where | Required? |
+|---|---|---|
+| Sign-in (development stand-in for Entra ID) | `portal/lib/dev-idp.js`, `portal/app/sign-in/page.jsx`, `portal/config/demo-users.json` | yes, until Entra ID replaces it |
+| Token format and check | `portal/lib/jwt.js` | yes |
+| **Portal access hook** | `portal/access/policy.js` | yes: this is the guarantee |
+| Running the hook safely (cache, fail closed) | `portal/lib/access.js` | yes |
+| App access hook | `apps/<app>/proxy.js`, `access.js`, `lib/auth.js` | **optional** (billing and hr have it, support doesn't) |
+
+### Signing in (development stand-in)
+
+`/sign-in` lists the users in `portal/config/demo-users.json` (alice: admin,
+bob: billing, carol: hr, dave: no roles). It says clearly that it is a
+development stand-in: there is no password. Choosing a user posts to
+`/api/sign-in`, which:
+
+- signs a token in JWT format: HS256 with `AUTH_TOKEN_SECRET`, claims `sub`,
+  `name`, `roles`, `iss` "portal-dev-idp", `aud` "portal-apps", `iat`, `exp`
+  (one hour). With no secret, or one shorter than 32 characters, it refuses.
+- stores it in the `portal_session` cookie: HttpOnly, SameSite=Lax, Path=/,
+  Secure over https.
+- sends you back where you were going, including the query and the
+  `#fragment`. The fragment never reaches a server, so a small script on the
+  sign-in page adds it to the form. The target must be a path on the portal;
+  anything else (`//evil.com`, `https://…`, `/\evil.com`) goes to `/`.
+
+A sign-in or sign-out form posted from another site is refused. The header
+shows "Sign in" or "Sign out (name)". `compose.yaml` sets the same dev-only
+secret for the portal and every app.
+
+Every token check (the portal's and each app's copy) refuses: a wrong
+signature (compared in constant time), any algorithm but HS256 (including
+"none"), a missing or past `exp` (60 seconds of clock skew allowed), the wrong
+`iss` or `aud`, and malformed input, without ever throwing.
+
+### What happens on each request
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant P as portal (proxy.js)
+    participant H as access/policy.js
+    participant M as mongo (portal db)
+    participant T as team app
+
+    B->>P: GET /billing/api/invoices (cookie portal_session)
+    alt no valid session
+        P-->>B: page load: redirect to /sign-in?next=… / otherwise 401
+    end
+    P->>H: allowedApps(user, apps, { db }) (cached ~60 s per user)
+    H->>M: app_access grants for this user
+    M-->>H: grants
+    H-->>P: apps this user may open
+    alt check failed (hook threw, Mongo down)
+        P-->>B: 503 "try again", never forwarded
+    else app not allowed
+        P-->>B: 403 (a "no access" page with the portal menu, or JSON)
+    else allowed
+        P->>T: forwarded: portal_session removed, Authorization: Bearer <token>
+        opt the app has its own hook (proxy.js)
+            T->>T: check the token, then access.js authorize(user, request)
+        end
+        T-->>B: the answer
+    end
+```
+
+The same answer from the hook decides routing, the menu (`/api/nav`) and the
+home page tiles, so a user only sees apps they can open. Widget requests carry
+the user's token too. Signed out, the home page shows a sign-in link and the
+menu shows only Home.
+
+### The portal access hook: writing your own rules
+
+`portal/access/policy.js` exports one function. Replace its body with your logic:
+
+```js
+export async function allowedApps(user, apps, { db }) {
+  // user: { sub, name, roles } from the verified token
+  // apps: the entries in config/apps.json
+  // db:   the portal's own Mongo database
+  // return: the apps this user may open
+}
+```
+
+The example allows an app when its entry lists no `roles`, the user has one
+of its `roles`, or the portal database has an active, unexpired grant:
+
+```js
+// portal database, collection app_access
+{ userId: "dave", appId: "support", active: true, expiresAt: ISODate("2027-01-01") } // expiresAt is optional
+```
+
+The portal seeds three demo grants from `portal/config/demo-grants.json` on
+first connect (dave gets support; carol has an expired billing grant; bob has
+an inactive support grant). Seeding never overwrites a grant that exists. To
+grant access by hand:
+
+```bash
+docker compose exec mongo mongosh portal --eval \
+  'db.app_access.updateOne({userId:"bob",appId:"hr"},{$set:{active:true}},{upsert:true})'
+```
+
+Answers are cached for about 60 seconds per user (at most 1000 users), so a
+change shows up within a minute. `lib/access.js` runs the hook and **fails
+closed**: if it throws, returns something that isn't a list, or the database
+can't be reached, the user gets no apps and a 503 "try again". Apps the hook
+returns that aren't in the registry are ignored.
+
+### The app access hook (optional)
+
+**What protects a team app is the portal hook plus the fact that only the
+portal is reachable.** Team apps should publish no address of their own. (The
+direct ports 3001-3003 in `compose.yaml` are for debugging and are due to be
+removed.) An app without a hook builds, runs and works normally behind the
+portal, as support does here.
+
+The portal sends `Authorization: Bearer <token>` to every app anyway, so a team
+can add its own check at any time without a portal change:
+
+1. Copy `lib/auth.js`, `proxy.js` and `access.js` from `apps/billing` (and their
+   tests). `lib/auth.js` checks the token; it trusts the token issuer and
+   secret, not the portal. `proxy.js` (Next.js 16's name for middleware) runs it
+   on every request under the app's `basePath`, including direct loads on its
+   own port.
+2. Pass `AUTH_TOKEN_SECRET` to the app in `compose.yaml`.
+3. Write your rule in `access.js`:
+
+```js
+export function authorize(user, request) {   // may be async
+  return user.roles.includes('billing') ? { allow: true } : { allow: false, reason: 'Billing staff only.' };
+}
+```
+
+With the hook: no or bad token gives 401 ("Sign in through the portal" page
+for page loads, JSON otherwise), a refusal gives 403 with the reason, a hook
+that throws gives 503. Built files under `/_next/static` stay public. The
+examples: billing allows `billing` or `admin`; hr allows `hr` or `admin`, and
+only `admin` for `/hr/api/admin`. Support has no hook. Nothing in CI requires one.
+
+If the portal grants an app but the app's own hook refuses, the user gets the
+app's 403, and its home page tile says "The app answered with an error (HTTP 403)".
+Keep the two rules in step.
+
+### Swapping in Microsoft Entra ID later
+
+1. Replace `portal/lib/dev-idp.js` and the `/sign-in` page with an OpenID
+   Connect sign-in (for example Auth.js or MSAL). Put the user's Entra access
+   token for the apps in the `portal_session` cookie (or a server-side session).
+2. Change `verifyToken` in `portal/lib/jwt.js` to check Entra's RS256
+   signature against its published keys, with Entra's issuer and your app's
+   audience. Read roles from the token's `roles` claim (Entra app roles).
+3. Apps that opted in change the same function in their `lib/auth.js`. Then
+   remove `AUTH_TOKEN_SECRET`: no shared secret is needed any more.
+
+`proxy.js`, the access hooks, the menu and the home page don't change: they
+only see `{ sub, name, roles }`.
 
 ## What this demo leaves out
 
-- **Sign-in.** See the Entra ID section above.
-- **Duplicated helpers.** `lib/db.js` and `lib/http.js` are copied into each team
+- **Real sign-in.** The sign-in page is a development stand-in. See
+  [Swapping in Microsoft Entra ID later](#swapping-in-microsoft-entra-id-later).
+- **Duplicated helpers.** `lib/db.js`, `lib/http.js` and `lib/auth.js` are copied into each team
   app on purpose: separate teams own separate code. A real setup could publish
   them as a shared package.
