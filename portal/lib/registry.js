@@ -5,15 +5,17 @@ import path from 'node:path';
 // Adding, moving or renaming a team app is an edit to that file: the portal
 // notices the change on the next request, with no rebuild and no restart.
 //
-// Each entry: { id, name, path, origin }
+// Each entry: { id, name, path, origin, roles? }
 //   path   - where the app lives in the portal, e.g. "/billing" (the app's basePath)
 //   origin - where the portal's server reaches the app, e.g. "http://billing:3000"
+//   roles  - optional; the example access hook (access/policy.js) lets users with
+//            one of these roles in. No roles means every signed-in user.
 export function registryFile(env = process.env) {
   return env.APPS_FILE ?? path.join(process.cwd(), 'config', 'apps.json');
 }
 
 // Paths the portal keeps for itself, so no team app can take them over.
-const RESERVED_PATHS = new Set(['/api']);
+const RESERVED_PATHS = new Set(['/api', '/sign-in']);
 
 function isOrigin(value) {
   try {
@@ -45,6 +47,9 @@ export function validateApps(apps) {
     else unique(where, 'path', app.path);
     if (!isOrigin(app.origin)) {
       problems.push(`${where} needs an origin like "http://billing:3000" (no path, no trailing slash).`);
+    }
+    if (app.roles !== undefined && !(Array.isArray(app.roles) && app.roles.every((r) => typeof r === 'string' && r !== ''))) {
+      problems.push(`${where} has roles that are not a list of names like ["billing", "admin"].`);
     }
   });
   return problems;

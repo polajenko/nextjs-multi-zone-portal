@@ -1,20 +1,57 @@
 import { NextResponse } from 'next/server';
-import { forwardPage, wantsFullPage } from './lib/forward.js';
+import { accessFor } from './lib/access.js';
+import { forwardPage, portalPage, wantsFullPage } from './lib/forward.js';
 import { loadApps, matchApp } from './lib/registry.js';
+import { SESSION_COOKIE, headersForApp, readSession } from './lib/session.js';
 
 // Multi-Zones, decided per request. The browser only talks to the portal; this
 // sends each app's path to that app's container. Because it reads the registry
 // at runtime, a new entry in config/apps.json is routed at once, with no rebuild.
 //
+// Every request under an app path is checked first:
+//   not signed in        -> page loads go to /sign-in, anything else gets 401
+//   access check failed  -> 503 "try again" (never let through)
+//   app not allowed      -> 403
+//   allowed              -> forwarded, with the token as "Authorization: Bearer"
+//                           and without the portal's session cookie
+//
 // Full page loads go through forwardPage, which adds the portal menu script.
 // Everything else (API calls, JS files, client-side navigation) is a plain rewrite.
-export function proxy(request) {
+export async function proxy(request) {
   const { pathname, search } = request.nextUrl;
-  const app = matchApp(loadApps(), pathname);
+  const apps = loadApps();
+  const app = matchApp(apps, pathname);
   if (!app) return NextResponse.next();
+  const page = wantsFullPage(request.method, request.headers);
+
+  const session = readSession(request.cookies.get(SESSION_COOKIE)?.value);
+  if (!session) {
+    if (!page) return NextResponse.json({ error: 'Sign in to use this app.' }, { status: 401 });
+    const signIn = new URL('/sign-in', request.url);
+    signIn.searchParams.set('next', `${pathname}${search}`);
+    return NextResponse.redirect(signIn, 307);
+  }
+
+  const access = await accessFor(session.user, apps);
+  if (!access.ok) {
+    return refuse(page, 503, 'Access check unavailable', 'The access check is unavailable right now. Try again in a moment.');
+  }
+  if (!access.apps.some((allowed) => allowed.id === app.id)) {
+    return refuse(page, 403, 'No access', `You don't have access to ${app.name}. Ask its team if you need it.`);
+  }
+
   const target = new URL(`${pathname}${search}`, app.origin);
-  if (wantsFullPage(request.method, request.headers)) return forwardPage(request, target);
-  return NextResponse.rewrite(target);
+  const requestHeaders = headersForApp(request.headers, session.token);
+  if (page) return forwardPage(request, target, { requestHeaders });
+  return NextResponse.rewrite(target, { request: { headers: requestHeaders } });
+}
+
+function refuse(page, status, title, message) {
+  if (!page) return NextResponse.json({ error: message }, { status });
+  return new NextResponse(portalPage(title, title, message), {
+    status,
+    headers: { 'content-type': 'text/html; charset=utf-8' },
+  });
 }
 
 export const config = {

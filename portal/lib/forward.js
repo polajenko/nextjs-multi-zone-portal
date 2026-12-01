@@ -1,4 +1,5 @@
 import { BAR_TAG } from './portal-bar.js';
+import { SESSION_COOKIE } from './session.js';
 
 // True for a browser loading a full page. Next.js client-side navigation and
 // prefetches send an RSC header and get data, not HTML, so they pass straight through.
@@ -56,11 +57,17 @@ export function injectBarStream(limit = HEAD_SEARCH_LIMIT) {
 }
 
 // Fetches a full page from a team app and adds the portal bar on the way through.
-// Status, cookies and redirects pass through. Never throws: an app that is down
-// or does not start answering in time gets a plain "not available" page. If an
-// app fails after it has started answering, only that page's stream breaks.
-export async function forwardPage(request, target, { fetchImpl = fetch, log = console.error, timeoutMs = 10000 } = {}) {
-  const headers = withoutHopByHop(request.headers);
+// Status, cookies and redirects pass through, except a cookie that would replace
+// the portal's own session. `requestHeaders` are the headers sent to the app
+// (by default the browser's own). Never throws: an app that is down or does not
+// start answering in time gets a plain "not available" page. If an app fails
+// after it has started answering, only that page's stream breaks.
+export async function forwardPage(
+  request,
+  target,
+  { fetchImpl = fetch, log = console.error, timeoutMs = 10000, requestHeaders = request.headers } = {},
+) {
+  const headers = withoutHopByHop(requestHeaders);
   headers.delete('host');
   headers.delete('accept-encoding'); // ask for plain text so the HTML can be edited
   headers.set('x-forwarded-host', request.headers.get('host') ?? '');
@@ -86,6 +93,9 @@ export async function forwardPage(request, target, { fetchImpl = fetch, log = co
   const out = withoutHopByHop(upstream.headers);
   out.delete('content-length');
   out.delete('content-encoding');
+  const cookies = out.getSetCookie();
+  out.delete('set-cookie');
+  for (const cookie of cookies) if (cookie.split('=')[0].trim() !== SESSION_COOKIE) out.append('set-cookie', cookie);
   // A redirect to the app's internal address must point back through the portal.
   const location = out.get('location');
   if (location) {
@@ -113,8 +123,15 @@ export async function forwardPage(request, target, { fetchImpl = fetch, log = co
 
 function unavailablePage(timedOut) {
   const why = timedOut ? 'It took too long to answer.' : 'It could not be reached.';
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>App unavailable</title>${BAR_TAG}</head>
+  return portalPage('App unavailable', "This app isn't available right now", `${why} The rest of the portal still works. Try again in a minute.`);
+}
+
+const escapeHtml = (text) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+// A small HTML page with the portal header and footer. The text is escaped.
+export function portalPage(title, heading, text) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>${BAR_TAG}</head>
 <body><main style="font-family:system-ui;max-width:40rem;margin:2rem auto;padding:0 1rem">
-<h1>This app isn't available right now</h1><p>${why} The rest of the portal still works. Try again in a minute.</p>
+<h1>${escapeHtml(heading)}</h1><p>${escapeHtml(text)}</p>
 </main></body></html>`;
 }

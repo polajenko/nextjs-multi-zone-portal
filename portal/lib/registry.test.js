@@ -209,3 +209,14 @@ test('loadApps reports a missing file once, not on every request', () => {
   for (let i = 0; i < 3; i++) loadApps({ file: '/no/such/apps.json', log: (...a) => logged.push(a) });
   assert.equal(logged.length, 1);
 });
+
+test('validateApps keeps /sign-in for the portal too', () => {
+  assert.match(validateApps([{ ...billing, path: '/sign-in' }]).join('\n'), /uses "\/sign-in", which the portal keeps/);
+});
+
+test('validateApps accepts optional roles as a list of names, and refuses anything else', () => {
+  assert.deepEqual(validateApps([{ ...billing, roles: ['billing', 'admin'] }, { ...hr, roles: [] }]), []);
+  for (const roles of ['admin', [''], [1], null, {}]) {
+    assert.match(validateApps([{ ...billing, roles }]).join('\n'), /App 1 has roles that are not a list of names/);
+  }
+});

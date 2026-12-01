@@ -17,14 +17,14 @@ const isOptionalString = (v) => v === undefined || typeof v === 'string';
 // breaks from links and treat "\" like "/", so those are refused outright, and
 // the result is parsed the way a browser would to confirm it stays on the portal.
 const PORTAL = 'http://portal.invalid';
-function isOptionalPortalPath(v) {
-  if (v === undefined) return true;
+export function isPortalPath(v) {
   // "//" starts a link to another site, so it is refused before parsing.
   if (typeof v !== 'string' || !v.startsWith('/') || v.startsWith('//') || /[\s\\\u0000-\u001f\u007f]/.test(v)) {
     return false;
   }
   return new URL(v, PORTAL).origin === PORTAL;
 }
+const isOptionalPortalPath = (v) => v === undefined || isPortalPath(v);
 
 // Team data goes into error messages only as plain text or numbers. Anything
 // else could break the conversion to text, so it is just called "unknown".
@@ -58,10 +58,10 @@ export function validateWidget(data) {
 // Fetches one team's widget. Never throws: a slow, broken or offline app, or
 // one that sends data the portal can't check, turns into { ok: false, error }
 // so only that tile shows a problem.
-export async function fetchWidget(url, { timeoutMs = 2000, fetchImpl = fetch } = {}) {
+export async function fetchWidget(url, { timeoutMs = 2000, fetchImpl = fetch, headers = {} } = {}) {
   let res;
   try {
-    res = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs), cache: 'no-store' });
+    res = await fetchImpl(url, { headers, signal: AbortSignal.timeout(timeoutMs), cache: 'no-store' });
   } catch (err) {
     return { ok: false, error: err?.name === 'TimeoutError' ? 'The app took too long to answer.' : 'The app could not be reached.' };
   }

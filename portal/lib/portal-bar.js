@@ -4,7 +4,10 @@
 //
 // mountPortalBar is sent to the browser as source text (see BAR_SCRIPT), so it
 // must be self-contained: no imports and no outside variables.
-export function mountPortalBar({ document, fetch, pathname }) {
+//
+// /api/nav answers { user: { name } | null, links: [{ name, href }] }. The
+// header shows "Sign in" (back to this page afterwards) or "Sign out (name)".
+export function mountPortalBar({ document, fetch, pathname, search = '', hash = '' }) {
   if (document.getElementById('portal-bar') || document.getElementById('portal-footer')) return Promise.resolve(false);
 
   // Each part lives in its own shadow root, which keeps the portal's styles and
@@ -25,6 +28,10 @@ export function mountPortalBar({ document, fetch, pathname }) {
         header a[aria-current='page'] { background: #2563eb; color: white; }
         footer a[aria-current='page'] { text-decoration: underline; }
         .muted { opacity: .7; }
+        .auth { margin-left: auto; }
+        .auth form { margin: 0; }
+        .auth button { font: inherit; color: inherit; background: none; border: 1px solid #8888; border-radius: 6px;
+                       padding: .2rem .6rem; cursor: pointer; }
       </style>
       ${html}`;
     return { host, shadow };
@@ -32,7 +39,7 @@ export function mountPortalBar({ document, fetch, pathname }) {
 
   const header = part(
     'portal-bar',
-    '<header><strong>Company Portal</strong><nav aria-label="Portal"><span class="muted">Loading menu…</span></nav></header>',
+    '<header><strong>Company Portal</strong><nav aria-label="Portal"><span class="muted">Loading menu…</span></nav><span class="auth"></span></header>',
   );
   const footer = part(
     'portal-footer',
@@ -47,6 +54,7 @@ export function mountPortalBar({ document, fetch, pathname }) {
   const headerNav = header.shadow.querySelector('nav');
   const footerNav = footer.shadow.querySelector('nav');
   const where = footer.shadow.querySelector('.where');
+  const auth = header.shadow.querySelector('.auth');
 
   const isCurrent = (href) =>
     href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
@@ -62,11 +70,35 @@ export function mountPortalBar({ document, fetch, pathname }) {
     }
   };
 
+  // Signed in: a sign-out button. Signed out: a link to sign in that returns
+  // here, keeping the query and #fragment. Nothing on the sign-in page itself.
+  const showAuth = (user) => {
+    if (pathname === '/sign-in') return;
+    if (user && typeof user.name === 'string') {
+      const form = document.createElement('form');
+      form.method = 'post';
+      form.action = '/api/sign-out';
+      const button = document.createElement('button');
+      button.type = 'submit';
+      button.textContent = `Sign out (${user.name})`;
+      form.append(button);
+      auth.append(form);
+    } else {
+      const a = document.createElement('a');
+      a.href = `/sign-in?next=${encodeURIComponent(pathname + search)}${hash}`;
+      a.textContent = 'Sign in';
+      auth.append(a);
+    }
+  };
+
   return (async () => {
+    let body = null;
     try {
       const res = await fetch('/api/nav');
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const links = await res.json();
+      body = await res.json().catch(() => null);
+      if (!res.ok || !Array.isArray(body?.links)) throw new Error(`HTTP ${res.status}`);
+      const { links } = body;
+      showAuth(body.user);
       fill(headerNav, links);
       fill(footerNav, links);
       const current = links.find((link) => isCurrent(link.href));
@@ -75,6 +107,7 @@ export function mountPortalBar({ document, fetch, pathname }) {
     } catch {
       headerNav.innerHTML = '<a href="/">Home</a><span class="muted">Menu unavailable right now.</span>';
       footerNav.innerHTML = '<a href="/">Home</a>';
+      if (body && 'user' in body) showAuth(body.user);
       return false;
     }
   })();
@@ -82,7 +115,7 @@ export function mountPortalBar({ document, fetch, pathname }) {
 
 // The script the browser downloads from /portal-bar.js. Built once: it only
 // changes when the portal itself is redeployed.
-export const BAR_SCRIPT = `(${mountPortalBar.toString()})({ document, fetch: window.fetch.bind(window), pathname: location.pathname });\n`;
+export const BAR_SCRIPT = `(${mountPortalBar.toString()})({ document, fetch: window.fetch.bind(window), pathname: location.pathname, search: location.search, hash: location.hash });\n`;
 
 // The script's version, set once at build time in next.config.mjs. Outside a
 // build (tests, plain node) it is "dev".

@@ -1,0 +1,148 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { POST as signIn } from './api/sign-in/route.js';
+import { POST as signOut } from './api/sign-out/route.js';
+import SignIn, { dynamic, metadata } from './sign-in/page.jsx';
+import { verifyToken } from '../lib/jwt.js';
+import { CARRY_HASH_SCRIPT, carryHash } from '../lib/sign-in-script.js';
+
+const SECRET = 'a-test-secret-that-is-at-least-32-chars';
+beforeEach(() => vi.stubEnv('AUTH_TOKEN_SECRET', SECRET));
+afterEach(() => {
+  cleanup();
+  vi.unstubAllEnvs();
+  document.body.innerHTML = '';
+});
+
+const post = (fields, headers = {}, url = 'http://localhost:3000/api/sign-in') =>
+  new Request(url, { method: 'POST', body: new URLSearchParams(fields), headers });
+const tokenIn = (res) => /^portal_session=([^;]*)/.exec(res.headers.get('set-cookie'))[1];
+
+test('signing in sets the session cookie and goes to the deep link, query and #fragment kept', async () => {
+  for (const next of ['/billing?status=overdue', '/support#T-101', '/billing?status=overdue#top', '/']) {
+    const res = await signIn(post({ user: 'bob', next }));
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe(next);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    const cookie = res.headers.get('set-cookie');
+    expect(cookie).toMatch(/; Path=\/; HttpOnly; SameSite=Lax; Max-Age=3600$/);
+    expect(verifyToken(tokenIn(res), SECRET)).toEqual({ sub: 'bob', name: 'Bob', roles: ['billing'] });
+  }
+});
+
+test('the cookie is Secure when the portal is reached over https', async () => {
+  const res = await signIn(post({ user: 'bob', next: '/' }, { 'x-forwarded-proto': 'https' }));
+  expect(res.headers.get('set-cookie')).toMatch(/; Secure$/);
+});
+
+test('a next that could leave the portal goes to "/" instead', async () => {
+  for (const next of ['//evil.com', 'https://evil.com', '/\\evil.com', '\\/evil.com', '/%5C', 'javascript:alert(1)', '']) {
+    const res = await signIn(post({ user: 'bob', next }));
+    expect(res.headers.get('location')).toBe(next === '/%5C' ? '/%5C' : '/');
+  }
+  expect((await signIn(post({ user: 'bob' }))).headers.get('location')).toBe('/');
+});
+
+test('an unknown user is refused with 400 and no cookie', async () => {
+  const res = await signIn(post({ user: 'mallory', next: '/' }));
+  expect(res.status).toBe(400);
+  expect(res.headers.has('set-cookie')).toBe(false);
+  expect(await res.text()).toContain('Unknown demo user.');
+});
+
+test('sign-in refuses with a clear 503 when the secret is missing or short', async () => {
+  for (const secret of ['', 'x'.repeat(31)]) {
+    vi.stubEnv('AUTH_TOKEN_SECRET', secret);
+    const res = await signIn(post({ user: 'alice', next: '/' }));
+    expect(res.status).toBe(503);
+    expect(res.headers.has('set-cookie')).toBe(false);
+    expect(await res.text()).toContain('Sign-in is turned off: AUTH_TOKEN_SECRET is missing or shorter than 32 characters.');
+  }
+});
+
+test('a sign-in form posted from another site is refused', async () => {
+  const res = await signIn(post({ user: 'alice', next: '/' }, { 'sec-fetch-site': 'cross-site' }));
+  expect(res.status).toBe(403);
+  expect(res.headers.has('set-cookie')).toBe(false);
+});
+
+test('a sign-in that is not a form is refused with 400', async () => {
+  const res = await signIn(new Request('http://localhost:3000/api/sign-in', { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } }));
+  expect(res.status).toBe(400);
+});
+
+test('signing out clears the cookie and goes home; another site cannot sign you out', async () => {
+  const res = signOut(new Request('http://localhost:3000/api/sign-out', { method: 'POST' }));
+  expect(res.status).toBe(303);
+  expect(res.headers.get('location')).toBe('/');
+  expect(res.headers.get('set-cookie')).toBe('portal_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+  const refused = signOut(new Request('http://localhost:3000/api/sign-out', { method: 'POST', headers: { 'sec-fetch-site': 'cross-site' } }));
+  expect(refused.status).toBe(403);
+  expect(refused.headers.has('set-cookie')).toBe(false);
+});
+
+test('the sign-in page lists every demo user, says it is a stand-in, and posts the safe next', async () => {
+  render(await SignIn({ searchParams: Promise.resolve({ next: '/billing?status=overdue' }) }));
+  expect(screen.getByText(/Development stand-in/)).toBeTruthy();
+  const buttons = screen.getAllByRole('button').map((b) => b.textContent);
+  expect(buttons).toEqual(['Sign in as Alice', 'Sign in as Bob', 'Sign in as Carol', 'Sign in as Dave']);
+  expect(screen.getByText('no roles')).toBeTruthy();
+  expect(screen.getByText('roles: admin')).toBeTruthy();
+  const forms = document.querySelectorAll('form');
+  expect([...forms].every((f) => f.getAttribute('method') === 'post' && f.getAttribute('action') === '/api/sign-in')).toBe(true);
+  expect([...document.querySelectorAll('input[name="next"]')].map((i) => i.value)).toEqual(Array(4).fill('/billing?status=overdue'));
+  expect(dynamic).toBe('force-dynamic');
+  expect(metadata.title).toMatch(/Sign in/);
+});
+
+test('the sign-in page replaces an off-site or missing next with "/"', async () => {
+  for (const params of [{ next: '//evil.com' }, { next: ['/a', '/b'] }, {}, undefined]) {
+    cleanup();
+    render(await SignIn({ searchParams: Promise.resolve(params) }));
+    expect(document.querySelector('input[name="next"]').value).toBe('/');
+  }
+});
+
+test('the sign-in page shows why sign-in is off instead of buttons when the secret is bad', async () => {
+  vi.stubEnv('AUTH_TOKEN_SECRET', 'short');
+  render(await SignIn({ searchParams: Promise.resolve({}) }));
+  expect(screen.getByText(/Sign-in is turned off: AUTH_TOKEN_SECRET is missing/)).toBeTruthy();
+  expect(screen.queryAllByRole('button')).toEqual([]);
+});
+
+test('the sign-in page says so when there are no demo users', async () => {
+  vi.stubEnv('DEMO_USERS_FILE', '/no/such/file.json');
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  render(await SignIn({ searchParams: Promise.resolve({}) }));
+  expect(screen.getByText(/No demo users are set up/)).toBeTruthy();
+  errors.mockRestore();
+});
+
+test('carryHash adds the #fragment to each next field, once', () => {
+  document.body.innerHTML = '<input name="next" value="/support"><input name="next" value="/x#keep"><input name="other" value="/o">';
+  carryHash(document, '#T-101');
+  const values = [...document.querySelectorAll('input')].map((i) => i.value);
+  expect(values).toEqual(['/support#T-101', '/x#keep', '/o']);
+  for (const hash of ['', '#', undefined]) {
+    carryHash(document, hash);
+    expect(document.querySelector('input').value).toBe('/support#T-101');
+  }
+});
+
+test('the served script runs on its own and carries the current location.hash', () => {
+  document.body.innerHTML = '<input name="next" value="/billing?status=overdue">';
+  window.location.hash = '#top';
+  try {
+    new Function(CARRY_HASH_SCRIPT)();
+    expect(document.querySelector('input').value).toBe('/billing?status=overdue#top');
+  } finally {
+    window.location.hash = '';
+  }
+});
+
+test('a crafted fragment still cannot lead away: the server checks the whole next value', async () => {
+  // e.g. /sign-in?next=/#\evil.com would give next "/#\evil.com" after carryHash.
+  const res = await signIn(post({ user: 'bob', next: '/#\\evil.com' }));
+  expect(res.headers.get('location')).toBe('/');
+});

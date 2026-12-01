@@ -1,47 +1,136 @@
 import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server';
 import { NextRequest } from 'next/server';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { signToken } from './lib/jwt.js';
 
 vi.mock('./lib/registry.js', async (importOriginal) => ({ ...(await importOriginal()), loadApps: vi.fn() }));
 vi.mock('./lib/forward.js', async (importOriginal) => ({ ...(await importOriginal()), forwardPage: vi.fn() }));
+vi.mock('./lib/access.js', async (importOriginal) => ({ ...(await importOriginal()), accessFor: vi.fn() }));
 
 const { loadApps } = await import('./lib/registry.js');
 const { forwardPage } = await import('./lib/forward.js');
+const { accessFor } = await import('./lib/access.js');
 const { proxy, config } = await import('./proxy.js');
 const { GET: navGET } = await import('./app/api/nav/route.js');
 const { GET: barGET } = await import('./app/portal-bar.js/route.js');
 
-const billing = { id: 'billing', name: 'Billing', path: '/billing', origin: 'http://billing:3000' };
+const SECRET = 'a-test-secret-that-is-at-least-32-chars';
+const billing = { id: 'billing', name: 'Billing', path: '/billing', origin: 'http://billing:3000', roles: ['billing'] };
+const hr = { id: 'hr', name: 'People', path: '/hr', origin: 'http://hr:3000', roles: ['hr'] };
 
-afterEach(() => vi.clearAllMocks());
+function tokenFor(sub, roles, { secret = SECRET, exp } = {}) {
+  const t = Math.floor(Date.now() / 1000);
+  return signToken({ sub, name: sub, roles, iss: 'portal-dev-idp', aud: 'portal-apps', iat: t, exp: exp ?? t + 3600 }, secret);
+}
+const BOB = tokenFor('bob', ['billing']);
 
-const req = (path, headers = {}) => new NextRequest(`http://localhost:3000${path}`, { headers });
-
-test('a path that belongs to no app is left to the portal', () => {
-  loadApps.mockReturnValue([billing]);
-  const res = proxy(req('/somewhere'));
-  expect(res.headers.get('x-middleware-next')).toBe('1');
-  expect(forwardPage).not.toHaveBeenCalled();
+beforeEach(() => {
+  vi.stubEnv('AUTH_TOKEN_SECRET', SECRET);
+  loadApps.mockReturnValue([billing, hr]);
+  accessFor.mockImplementation(async (user, apps) => ({ ok: true, apps: apps.filter((a) => a.roles.some((r) => user.roles.includes(r))) }));
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.clearAllMocks();
 });
 
-test('API calls and files under an app path are rewritten to that app, query string kept', () => {
-  loadApps.mockReturnValue([billing]);
-  const res = proxy(req('/billing/api/invoices?x=1', { accept: 'application/json' }));
+const req = (path, headers = {}, init = {}) => new NextRequest(`http://localhost:3000${path}`, { headers, ...init });
+const page = { accept: 'text/html' };
+const json = { accept: 'application/json' };
+const signedIn = (token = BOB, extra = {}) => ({ cookie: `theme=dark; portal_session=${token}`, ...extra });
+
+test('a path that belongs to no app is left to the portal, signed in or not', async () => {
+  expect((await proxy(req('/somewhere'))).headers.get('x-middleware-next')).toBe('1');
+  expect((await proxy(req('/sign-in?next=%2Fbilling', page))).headers.get('x-middleware-next')).toBe('1');
+  expect(forwardPage).not.toHaveBeenCalled();
+  expect(accessFor).not.toHaveBeenCalled();
+});
+
+test('signed out: a page load goes to sign-in and keeps the deep link with its query', async () => {
+  const res = await proxy(req('/billing?status=overdue&x=a%20b', page));
+  expect(res.status).toBe(307);
+  const location = new URL(res.headers.get('location'));
+  expect(location.pathname).toBe('/sign-in');
+  expect(location.searchParams.get('next')).toBe('/billing?status=overdue&x=a%20b');
+  expect(accessFor).not.toHaveBeenCalled();
+});
+
+test('signed out: API calls and files get 401 JSON', async () => {
+  for (const path of ['/billing/api/invoices', '/billing/_next/static/a.js']) {
+    const res = await proxy(req(path, json));
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: 'Sign in to use this app.' });
+  }
+});
+
+test('a forged, unsigned or expired session counts as signed out', async () => {
+  const [h, p] = BOB.split('.');
+  const none = `${Buffer.from('{"alg":"none"}').toString('base64url')}.${p}.`;
+  const forged = tokenFor('bob', ['admin'], { secret: 'another-secret-that-is-also-32-chars-long' });
+  const expired = tokenFor('bob', ['billing'], { exp: Math.floor(Date.now() / 1000) - 3600 });
+  for (const token of [none, forged, expired, `${h}.${p}.abc`, 'garbage']) {
+    expect((await proxy(req('/billing/api/invoices', signedIn(token, json)))).status).toBe(401);
+  }
+  expect(accessFor).not.toHaveBeenCalled();
+});
+
+test('a session is refused when the portal has no usable secret', async () => {
+  vi.stubEnv('AUTH_TOKEN_SECRET', 'short');
+  expect((await proxy(req('/billing/api/invoices', signedIn(BOB, json)))).status).toBe(401);
+});
+
+test('allowed API calls are rewritten with the token as Bearer and without the session cookie', async () => {
+  const res = await proxy(req('/billing/api/invoices?x=1', signedIn(BOB, { ...json, authorization: 'Bearer forged' })));
   expect(res.headers.get('x-middleware-rewrite')).toBe('http://billing:3000/billing/api/invoices?x=1');
+  expect(res.headers.get('x-middleware-request-authorization')).toBe(`Bearer ${BOB}`);
+  expect(res.headers.get('x-middleware-request-cookie')).toBe('theme=dark');
+  expect(accessFor.mock.calls[0][0]).toEqual({ sub: 'bob', name: 'bob', roles: ['billing'] });
+  expect(accessFor.mock.calls[0][1]).toEqual([billing, hr]);
+});
+
+test('with only the session cookie, the app gets no cookie header at all', async () => {
+  const res = await proxy(req('/billing/api/invoices', { ...json, cookie: `portal_session=${BOB}` }));
+  expect(res.headers.get('x-middleware-override-headers').split(',')).not.toContain('cookie');
+  expect(res.headers.get('x-middleware-request-authorization')).toBe(`Bearer ${BOB}`);
+});
+
+test('an allowed page load goes through forwardPage with the app headers', async () => {
+  forwardPage.mockReturnValue('forwarded');
+  expect(await proxy(req('/billing?status=paid', signedIn(BOB, page)))).toBe('forwarded');
+  const [, target, { requestHeaders }] = forwardPage.mock.calls[0];
+  expect(target.href).toBe('http://billing:3000/billing?status=paid');
+  expect(requestHeaders.get('authorization')).toBe(`Bearer ${BOB}`);
+  expect(requestHeaders.get('cookie')).toBe('theme=dark');
+});
+
+test('signed in but not allowed: 403, a portal page for page loads and JSON otherwise', async () => {
+  const pageRes = await proxy(req('/hr', signedIn(BOB, page)));
+  expect(pageRes.status).toBe(403);
+  const html = await pageRes.text();
+  expect(html).toContain('No access');
+  expect(html).toContain('You don&#39;t have access to People.');
+  expect(html).toContain('/portal-bar.js');
+  const apiRes = await proxy(req('/hr/api/employees', signedIn(BOB, json)));
+  expect(apiRes.status).toBe(403);
+  expect((await apiRes.json()).error).toMatch(/access to People/);
   expect(forwardPage).not.toHaveBeenCalled();
 });
 
-test('a full page load of an app goes through forwardPage to add the portal menu', () => {
-  loadApps.mockReturnValue([billing]);
-  forwardPage.mockReturnValue('forwarded');
-  const request = req('/billing?status=paid', { accept: 'text/html' });
-  expect(proxy(request)).toBe('forwarded');
-  expect(forwardPage.mock.calls[0][1].href).toBe('http://billing:3000/billing?status=paid');
+test('access check down: 503 "try again", never forwarded', async () => {
+  accessFor.mockResolvedValue({ ok: false });
+  const pageRes = await proxy(req('/billing', signedIn(BOB, page)));
+  expect(pageRes.status).toBe(503);
+  expect(await pageRes.text()).toContain('Try again in a moment.');
+  const apiRes = await proxy(req('/billing/api/invoices', signedIn(BOB, json)));
+  expect(apiRes.status).toBe(503);
+  expect(await apiRes.json()).toEqual({ error: 'The access check is unavailable right now. Try again in a moment.' });
+  expect(apiRes.headers.has('x-middleware-rewrite')).toBe(false);
+  expect(forwardPage).not.toHaveBeenCalled();
 });
 
-test('an app removed from the registry stops being routed on the next request', () => {
+test('an app removed from the registry stops being routed on the next request', async () => {
   loadApps.mockReturnValue([]);
-  expect(proxy(req('/billing')).headers.get('x-middleware-next')).toBe('1');
+  expect((await proxy(req('/billing', signedIn(BOB, page)))).headers.get('x-middleware-next')).toBe('1');
 });
 
 test('the matcher (checked by Next itself) skips the portal\'s own files, menu script and nav API', () => {
@@ -56,12 +145,34 @@ test('the matcher (checked by Next itself) skips the portal\'s own files, menu s
   expect(matches('/favicon.ico')).toBe(false);
 });
 
-test('GET /api/nav returns Home plus every registered app', async () => {
-  loadApps.mockReturnValue([billing]);
-  expect(await navGET().json()).toEqual([
-    { name: 'Home', href: '/' },
-    { name: 'Billing', href: '/billing' },
-  ]);
+test('GET /api/nav: signed out gets Home only and no user', async () => {
+  const res = await navGET(req('/api/nav'));
+  expect(await res.json()).toEqual({ user: null, links: [{ name: 'Home', href: '/' }] });
+  expect(res.headers.get('cache-control')).toBe('private, no-store');
+  expect(accessFor).not.toHaveBeenCalled();
+});
+
+test('GET /api/nav: signed in gets Home plus only the apps they may open', async () => {
+  const res = await navGET(req('/api/nav', signedIn(BOB)));
+  expect(res.headers.get('cache-control')).toBe('private, no-store');
+  expect(await res.json()).toEqual({
+    user: { name: 'bob' },
+    links: [{ name: 'Home', href: '/' }, { name: 'Billing', href: '/billing' }],
+  });
+  const alice = tokenFor('alice', ['billing', 'hr']);
+  expect((await (await navGET(req('/api/nav', signedIn(alice)))).json()).links.map((l) => l.href)).toEqual(['/', '/billing', '/hr']);
+});
+
+test('GET /api/nav: access check down gives 503 with Home only', async () => {
+  accessFor.mockResolvedValue({ ok: false });
+  const res = await navGET(req('/api/nav', signedIn(BOB)));
+  expect(res.status).toBe(503);
+  expect(res.headers.get('cache-control')).toBe('private, no-store');
+  expect(await res.json()).toEqual({
+    user: { name: 'bob' },
+    links: [{ name: 'Home', href: '/' }],
+    error: 'The access check is unavailable right now. Try again in a moment.',
+  });
 });
 
 test('GET /portal-bar.js serves the header and footer script as JavaScript', async () => {

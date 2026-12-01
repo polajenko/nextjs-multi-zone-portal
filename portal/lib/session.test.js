@@ -1,0 +1,72 @@
+import { expect, test, vi } from 'vitest';
+import { signToken } from './jwt.js';
+import { SESSION_COOKIE, crossSite, headersForApp, isHttps, readSession, safeNext, sessionCookie, withoutSessionCookie } from './session.js';
+
+const SECRET = 'a-test-secret-that-is-at-least-32-chars';
+const t = Math.floor(Date.now() / 1000);
+const token = signToken({ sub: 'bob', name: 'Bob', roles: ['billing'], iss: 'portal-dev-idp', aud: 'portal-apps', iat: t, exp: t + 3600 }, SECRET);
+
+test('readSession gives the user and token for a valid cookie, and null otherwise', () => {
+  const env = { AUTH_TOKEN_SECRET: SECRET };
+  expect(readSession(token, { env })).toEqual({ user: { sub: 'bob', name: 'Bob', roles: ['billing'] }, token });
+  expect(readSession(undefined, { env })).toBeNull();
+  expect(readSession('junk', { env })).toBeNull();
+  expect(readSession(token, { env: {} })).toBeNull();
+  expect(readSession(token, { env, now: (t + 7200) * 1000 })).toBeNull();
+});
+
+test('readSession reads the secret from the environment by default', () => {
+  vi.stubEnv('AUTH_TOKEN_SECRET', SECRET);
+  try {
+    expect(readSession(token)?.user.sub).toBe('bob');
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test('the session cookie is HttpOnly, SameSite=Lax, for the whole site, and Secure over https', () => {
+  expect(sessionCookie('abc', { secure: false, maxAge: 3600 })).toBe(`${SESSION_COOKIE}=abc; Path=/; HttpOnly; SameSite=Lax; Max-Age=3600`);
+  expect(sessionCookie('', { secure: true, maxAge: 0 })).toBe(`${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure`);
+});
+
+test('isHttps sees https directly or behind a proxy', () => {
+  expect(isHttps(new Request('https://portal.example/x'))).toBe(true);
+  expect(isHttps(new Request('http://portal/x', { headers: { 'x-forwarded-proto': 'https' } }))).toBe(true);
+  expect(isHttps(new Request('http://portal/x'))).toBe(false);
+});
+
+test('crossSite is true only for a request another site started', () => {
+  expect(crossSite(new Request('http://p/', { headers: { 'sec-fetch-site': 'cross-site' } }))).toBe(true);
+  expect(crossSite(new Request('http://p/', { headers: { 'sec-fetch-site': 'same-origin' } }))).toBe(false);
+  expect(crossSite(new Request('http://p/'))).toBe(false);
+});
+
+test('safeNext keeps a deep link on the portal exactly, with its query and #fragment', () => {
+  for (const next of ['/', '/billing', '/billing?status=overdue', '/support#T-101', '/billing?status=overdue&x=1#top', '/%2F%2Fevil.com']) {
+    expect(safeNext(next)).toBe(next);
+  }
+});
+
+test('safeNext sends anything that could leave the portal to "/"', () => {
+  const offSite = [
+    '//evil.com', 'https://evil.com', 'http://evil.com/billing', '/\\evil.com', '\\\\evil.com', '/\\/evil.com',
+    'javascript:alert(1)', 'evil.com', '', ' /billing', '/\tevil', '/\nevil', '%2F%2Fevil.com', '/billing#\\x', undefined, null, 42,
+  ];
+  for (const next of offSite) expect(safeNext(next)).toBe('/');
+});
+
+test('withoutSessionCookie removes every copy of the session cookie and keeps the rest', () => {
+  expect(withoutSessionCookie(`a=1; ${SESSION_COOKIE}=x; b=2; ${SESSION_COOKIE}=y`)).toBe('a=1; b=2');
+  expect(withoutSessionCookie(`${SESSION_COOKIE}=x`)).toBe('');
+  expect(withoutSessionCookie(`${SESSION_COOKIE}_other=1;;  c=3`)).toBe(`${SESSION_COOKIE}_other=1; c=3`);
+  expect(withoutSessionCookie(null)).toBe('');
+});
+
+test('headersForApp sends the token as Bearer, replacing the browser\'s, and drops the session cookie', () => {
+  const out = headersForApp(new Headers({ cookie: `a=1; ${SESSION_COOKIE}=${token}`, authorization: 'Bearer forged', accept: 'x' }), token);
+  expect(out.get('authorization')).toBe(`Bearer ${token}`);
+  expect(out.get('cookie')).toBe('a=1');
+  expect(out.get('accept')).toBe('x');
+  const only = headersForApp(new Headers({ cookie: `${SESSION_COOKIE}=${token}` }), token);
+  expect(only.has('cookie')).toBe(false);
+});

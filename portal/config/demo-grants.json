@@ -1,0 +1,5 @@
+[
+  { "userId": "dave", "appId": "support", "active": true },
+  { "userId": "carol", "appId": "billing", "active": true, "expiresAt": "2026-01-01T00:00:00Z" },
+  { "userId": "bob", "appId": "support", "active": false }
+]

@@ -8,7 +8,7 @@ const links = [
   { name: 'People', href: '/hr' },
 ];
 
-const ok = (body) => vi.fn(async () => ({ ok: true, json: async () => body }));
+const ok = (links, user = null) => vi.fn(async () => ({ ok: true, json: async () => ({ user, links }) }));
 
 afterEach(() => {
   document.getElementById('portal-bar')?.remove();
@@ -154,4 +154,45 @@ test.each([
   const headerLinks = [...document.getElementById('portal-bar').shadowRoot.querySelectorAll('nav a')];
   expect(headerLinks.map((a) => a.getAttribute('href'))).toEqual(['/']);
   expect([...footer().querySelectorAll('nav a')].map((a) => a.getAttribute('href'))).toEqual(['/']);
+});
+
+const auth = () => document.getElementById('portal-bar').shadowRoot.querySelector('.auth');
+
+test('signed out: the header offers "Sign in" that comes back to this exact page', async () => {
+  await mountPortalBar({ document, fetch: ok(links), pathname: '/billing', search: '?status=overdue&x=1', hash: '#top' });
+  const link = auth().querySelector('a');
+  expect(link.textContent).toBe('Sign in');
+  expect(link.getAttribute('href')).toBe('/sign-in?next=%2Fbilling%3Fstatus%3Doverdue%26x%3D1#top');
+  expect(auth().querySelector('form')).toBeNull();
+});
+
+test('signed in: the header offers "Sign out (name)" as a POST form', async () => {
+  await mountPortalBar({ document, fetch: ok(links, { name: 'Alice <b>' }), pathname: '/' });
+  const form = auth().querySelector('form');
+  expect(form.getAttribute('method')).toBe('post');
+  expect(form.getAttribute('action')).toBe('/api/sign-out');
+  expect(form.querySelector('button').textContent).toBe('Sign out (Alice <b>)');
+  expect(form.querySelector('b')).toBeNull(); // the name is text, not HTML
+  expect(auth().querySelector('a')).toBeNull();
+});
+
+test('the sign-in page itself shows no sign-in or sign-out control', async () => {
+  await mountPortalBar({ document, fetch: ok([{ name: 'Home', href: '/' }]), pathname: '/sign-in' });
+  expect(auth().textContent).toBe('');
+});
+
+test('when the access check is down, the menu says so but sign out still works', async () => {
+  const fetch = vi.fn(async () => ({ ok: false, status: 503, json: async () => ({ user: { name: 'Bob' }, links: [{ name: 'Home', href: '/' }] }) }));
+  expect(await mountPortalBar({ document, fetch, pathname: '/' })).toBe(false);
+  expect(document.getElementById('portal-bar').shadowRoot.querySelector('nav').textContent).toContain('Menu unavailable right now.');
+  expect(auth().querySelector('button').textContent).toBe('Sign out (Bob)');
+});
+
+test('an answer that is not the menu format, or not JSON, shows the fallback with no auth control', async () => {
+  for (const json of [async () => [{ name: 'Home', href: '/' }], async () => { throw new SyntaxError('bad'); }]) {
+    document.getElementById('portal-bar')?.remove();
+    document.getElementById('portal-footer')?.remove();
+    expect(await mountPortalBar({ document, fetch: vi.fn(async () => ({ ok: true, status: 200, json })), pathname: '/' })).toBe(false);
+    expect(auth().textContent).toBe('');
+  }
 });

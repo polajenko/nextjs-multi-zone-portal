@@ -3,6 +3,12 @@
 # handles it too. The apps retry Mongo themselves.
 name: portal-demo
 
+# DEV ONLY. The key that signs and checks user tokens, shared by the portal and
+# the team apps. Fine for a laptop demo; never use this value anywhere real. In
+# production use Entra ID (apps check Entra's public keys, no shared secret) or
+# at least a long random secret from a secret store. Must be 32+ characters.
+x-dev-auth-token-secret: &dev-auth-token-secret "REMOVED"
+
 services:
   mongo:
     image: docker.io/library/mongo:8.0
@@ -22,8 +28,13 @@ services:
       # file) is mounted so editors that replace the file still work. `z` lets
       # Podman on SELinux hosts read it; Docker accepts it too.
       - ./portal/config:/app/config:ro,z
-    # No depends_on: the portal starts without any team app. A missing app only
-    # shows as an unavailable tile and page.
+    environment:
+      AUTH_TOKEN_SECRET: *dev-auth-token-secret # DEV ONLY, see the top of this file
+      MONGO_URL: mongodb://mongo:27017
+      MONGO_DB: portal # the portal's own database: app_access grants
+    # No depends_on: the portal starts without any team app or Mongo. A missing
+    # app only shows as an unavailable tile and page; a missing Mongo makes the
+    # access check answer "try again" (503) until it is back.
 
   billing:
     build: ./apps/billing
@@ -31,6 +42,7 @@ services:
     environment:
       MONGO_URL: mongodb://mongo:27017
       MONGO_DB: billing # each team has its own database in the shared Mongo
+      AUTH_TOKEN_SECRET: *dev-auth-token-secret # DEV ONLY, see the top of this file
     ports:
       - "3001:3000" # direct access, for debugging one team app on its own
     depends_on:
@@ -42,6 +54,7 @@ services:
     environment:
       MONGO_URL: mongodb://mongo:27017
       MONGO_DB: hr # each team has its own database in the shared Mongo
+      AUTH_TOKEN_SECRET: *dev-auth-token-secret # DEV ONLY, see the top of this file
     ports:
       - "3002:3000"
     depends_on:
@@ -53,6 +66,7 @@ services:
     environment:
       MONGO_URL: mongodb://mongo:27017
       MONGO_DB: support # each team has its own database in the shared Mongo
+      AUTH_TOKEN_SECRET: *dev-auth-token-secret # DEV ONLY, see the top of this file
     ports:
       - "3003:3000"
     depends_on:

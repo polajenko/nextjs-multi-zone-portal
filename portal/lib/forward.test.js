@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { forwardPage, injectBarStream, wantsFullPage, withoutHopByHop } from './forward.js';
+import { forwardPage, injectBarStream, portalPage, wantsFullPage, withoutHopByHop } from './forward.js';
 import { BAR_TAG } from './portal-bar.js';
 
 const h = (obj) => new Headers(obj);
@@ -173,7 +173,7 @@ test('forwardPage shows a plain 502 page with the portal bar when the app is dow
   expect(res.status).toBe(502);
   expect(res.headers.get('content-type')).toMatch(/text\/html/);
   const html = await res.text();
-  expect(html).toContain("This app isn't available right now");
+  expect(html).toContain('This app isn&#39;t available right now');
   expect(html).toContain('It could not be reached.');
   expect(html).toContain(BAR_TAG);
   expect(log).toHaveBeenCalledWith('Portal: http://billing:3000 could not be reached:', 'fetch failed');
@@ -241,4 +241,34 @@ test('forwardPage uses the global fetch and console by default', async () => {
   } finally {
     errors.mockRestore();
   }
+});
+
+test('forwardPage sends the headers it is given instead of the browser\'s own', async () => {
+  const fetchImpl = vi.fn(async () => new Response('ok'));
+  const requestHeaders = new Headers({ authorization: 'Bearer t', cookie: 'a=1', host: 'localhost:3000', connection: 'close' });
+  await forwardPage(request({ cookie: 'a=1; portal_session=secret' }), target, { fetchImpl, requestHeaders });
+  const sent = fetchImpl.mock.calls[0][1].headers;
+  expect(sent.get('authorization')).toBe('Bearer t');
+  expect(sent.get('cookie')).toBe('a=1');
+  expect(sent.has('host')).toBe(false);
+  expect(sent.has('connection')).toBe(false);
+  expect(sent.get('x-forwarded-host')).toBe('localhost:3000');
+});
+
+test('forwardPage drops a cookie from the app that would replace the portal session, and keeps the others', async () => {
+  const upstream = new Headers({ 'content-type': 'text/plain' });
+  upstream.append('set-cookie', 'portal_session=evil; Path=/');
+  upstream.append('set-cookie', 'theme=dark; Path=/billing');
+  upstream.append('set-cookie', ' portal_session =evil2');
+  upstream.append('set-cookie', 'portal_session_x=1');
+  const res = await forwardPage(request(), target, { fetchImpl: async () => new Response('x', { headers: upstream }) });
+  expect(res.headers.getSetCookie()).toEqual(['theme=dark; Path=/billing', 'portal_session_x=1']);
+});
+
+test('portalPage escapes its text and carries the portal bar', () => {
+  const html = portalPage('A & B', '<h>', `"x" 'y'`);
+  expect(html).toContain('<title>A &#38; B</title>');
+  expect(html).toContain('<h1>&#60;h&#62;</h1>');
+  expect(html).toContain('<p>&#34;x&#34; &#39;y&#39;</p>');
+  expect(html).toContain(BAR_TAG);
 });

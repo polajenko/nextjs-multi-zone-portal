@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { fetchWidget, validateWidget } from './widgets.js';
 
 const good = { version: 1, title: 'Billing', kind: 'metric-list', link: '/billing', items: [{ label: 'Unpaid', value: 2 }] };
@@ -126,4 +126,17 @@ test('fetchWidget turns JSON with a broken toString into a tile error, not a cra
   const result = await fetchWidget('http://x', { fetchImpl });
   assert.equal(result.ok, false);
   assert.match(result.error, /version unknown/);
+});
+
+test('fetchWidget sends the headers it is given (the user token) and sends none by default', async () => {
+  const fetchImpl = vi.fn(async () => Response.json({ version: 1, title: 'T', kind: 'list', items: [] }));
+  await fetchWidget('http://billing:3000/billing/api/widget', { fetchImpl, headers: { authorization: 'Bearer t' } });
+  expect(fetchImpl.mock.calls[0][1].headers).toEqual({ authorization: 'Bearer t' });
+  await fetchWidget('http://billing:3000/billing/api/widget', { fetchImpl });
+  expect(fetchImpl.mock.calls[1][1].headers).toEqual({});
+});
+
+test('fetchWidget reports an app that refuses the user as an error for that tile only', async () => {
+  const result = await fetchWidget('http://x/api/widget', { fetchImpl: async () => Response.json({ error: 'no' }, { status: 403 }) });
+  expect(result).toEqual({ ok: false, error: 'The app answered with an error (HTTP 403).' });
 });

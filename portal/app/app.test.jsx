@@ -1,13 +1,18 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Suspense } from 'react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 vi.mock('../lib/registry.js', async (importOriginal) => ({ ...(await importOriginal()), loadApps: vi.fn() }));
 vi.mock('../lib/widgets.js', async (importOriginal) => ({ ...(await importOriginal()), fetchWidget: vi.fn() }));
+vi.mock('../lib/access.js', async (importOriginal) => ({ ...(await importOriginal()), accessFor: vi.fn() }));
+vi.mock('next/headers', () => ({ cookies: vi.fn() }));
 
 const { loadApps } = await import('../lib/registry.js');
 const { fetchWidget } = await import('../lib/widgets.js');
+const { accessFor } = await import('../lib/access.js');
+const { cookies } = await import('next/headers');
+const { signToken } = await import('../lib/jwt.js');
 const { default: Home, WidgetTile, dynamic } = await import('./page.jsx');
 const { default: Tile } = await import('./Tile.jsx');
 const { default: RootLayout, metadata } = await import('./layout.jsx');
@@ -16,33 +21,70 @@ const { BAR_SRC } = await import('../lib/portal-bar.js');
 
 const billing = { id: 'billing', name: 'Billing', path: '/billing', origin: 'http://billing:3000' };
 const hr = { id: 'hr', name: 'People', path: '/hr', origin: 'http://hr:3000' };
+const SECRET = 'a-test-secret-that-is-at-least-32-chars';
+const t = Math.floor(Date.now() / 1000);
+const TOKEN = signToken({ sub: 'bob', name: 'Bob', roles: ['billing'], iss: 'portal-dev-idp', aud: 'portal-apps', iat: t, exp: t + 3600 }, SECRET);
+
+const withCookie = (value) => cookies.mockResolvedValue({ get: (name) => (name === 'portal_session' && value ? { value } : undefined) });
+
+beforeEach(() => {
+  vi.stubEnv('AUTH_TOKEN_SECRET', SECRET);
+  loadApps.mockReturnValue([billing, hr]);
+  withCookie(TOKEN);
+});
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllEnvs();
 });
 
-test('Home draws one tile slot per registered app, each in its own Suspense', () => {
-  loadApps.mockReturnValue([billing, hr]);
-  const tree = Home();
-  const tiles = tree.props.children[2].props.children;
-  expect(tiles).toHaveLength(2);
-  expect(tiles.every((t) => t.type === Suspense)).toBe(true);
-  expect(tiles.map((t) => t.props.children.props.app.id)).toEqual(['billing', 'hr']);
+const tilesOf = (tree) => tree.props.children[3].props.children;
+
+test('Home draws one tile slot per app the user may open, each in its own Suspense', async () => {
+  accessFor.mockResolvedValue({ ok: true, apps: [billing] });
+  const tree = await Home();
+  expect(accessFor.mock.calls[0][0]).toEqual({ sub: 'bob', name: 'Bob', roles: ['billing'] });
+  expect(accessFor.mock.calls[0][1]).toEqual([billing, hr]);
+  const tiles = tilesOf(tree);
+  expect(tiles).toHaveLength(1);
+  expect(tiles.every((x) => x.type === Suspense)).toBe(true);
+  expect(tiles[0].props.children.props).toEqual({ app: billing, token: TOKEN });
   render(tiles[0].props.fallback);
   expect(screen.getByText('Loading…')).toBeTruthy();
   expect(dynamic).toBe('force-dynamic');
 });
 
-test('Home with no registered apps draws no tiles', () => {
-  loadApps.mockReturnValue([]);
-  expect(Home().props.children[2].props.children).toEqual([]);
+test('Home for a user with no apps says so and draws no tiles', async () => {
+  accessFor.mockResolvedValue({ ok: true, apps: [] });
+  const tree = await Home();
+  expect(tilesOf(tree)).toEqual([]);
+  render(tree);
+  expect(screen.getByText(/have access to any apps yet/)).toBeTruthy();
 });
 
-test('WidgetTile fetches the app widget from its internal address', async () => {
+test('Home signed out (or with a bad session) shows a sign-in prompt and asks nobody', async () => {
+  for (const value of [undefined, 'garbage']) {
+    cleanup();
+    withCookie(value);
+    render(await Home());
+    expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/sign-in');
+  }
+  expect(accessFor).not.toHaveBeenCalled();
+  expect(fetchWidget).not.toHaveBeenCalled();
+});
+
+test('Home when the access check is down shows no apps and says to try again', async () => {
+  accessFor.mockResolvedValue({ ok: false });
+  render(await Home());
+  expect(screen.getByText(/access check is unavailable right now, so no apps are shown/)).toBeTruthy();
+  expect(document.querySelector('.tile')).toBeNull();
+});
+
+test('WidgetTile fetches the app widget from its internal address as the signed-in user', async () => {
   fetchWidget.mockResolvedValue({ ok: false, error: 'x' });
-  const el = await WidgetTile({ app: billing });
-  expect(fetchWidget).toHaveBeenCalledWith('http://billing:3000/billing/api/widget');
+  const el = await WidgetTile({ app: billing, token: 'tok' });
+  expect(fetchWidget).toHaveBeenCalledWith('http://billing:3000/billing/api/widget', { headers: { authorization: 'Bearer tok' } });
   expect(el.type).toBe(Tile);
   expect(el.props.result).toEqual({ ok: false, error: 'x' });
 });

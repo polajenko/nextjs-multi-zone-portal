@@ -13,3 +13,6 @@ main { max-width: 960px; margin: 0 auto; padding: 1.5rem 1rem; }
 .metrics div { display: flex; justify-content: space-between; gap: 1rem; padding: .35rem 0; border-bottom: 1px solid var(--line); }
 .metrics dd { margin: 0; font-weight: 600; }
 .tile ul { margin: 0; padding-left: 1.1rem; }
+.notice { border: 1px solid #d97706; background: #d9770622; border-radius: 8px; padding: .5rem .75rem; }
+.users { list-style: none; padding: 0; display: grid; gap: .5rem; }
+.users button { font: inherit; padding: .35rem .75rem; }
