@@ -64,6 +64,9 @@ export function injectBarStream(limit = HEAD_SEARCH_LIMIT) {
 // (by default the browser's own). Never throws: an app that is down or does not
 // start answering in time gets a plain "not available" page. If an app fails
 // after it has started answering, only that page's stream breaks.
+// Request headers that let the app answer "not modified" instead of the page.
+export const CONDITIONAL_REQUEST_HEADERS = ['if-none-match', 'if-modified-since', 'if-match', 'if-unmodified-since', 'if-range'];
+
 export async function forwardPage(
   request,
   target,
@@ -73,6 +76,10 @@ export async function forwardPage(
   headers.delete('host');
   headers.delete('accept-encoding'); // ask for plain text so the HTML can be edited
   headers.set('x-forwarded-host', request.headers.get('host') ?? '');
+  // Always ask for the full page. The portal edits it (the menu tag differs per
+  // portal build), so the app's "not modified" answer would leave the browser
+  // on an old copy with an old menu.
+  for (const name of CONDITIONAL_REQUEST_HEADERS) headers.delete(name);
 
   // The time limit covers waiting for the app to start answering, not the
   // whole download, so a slow but working page is never cut off halfway.
@@ -97,6 +104,12 @@ export async function forwardPage(
   for (const cookie of cookies) if (cookie.split('=')[0].trim() !== SESSION_COOKIE) out.append('set-cookie', cookie);
   // Added next to any policy the app sets: browsers enforce both.
   out.append('content-security-policy', CSP);
+  // Every page here was served after the portal's access check, so no shared
+  // cache (a CDN or company proxy) may keep it, and the browser must check back
+  // each time. The app's validators describe its own HTML, not the edited page.
+  out.set('cache-control', 'private, no-cache');
+  out.delete('etag');
+  out.delete('last-modified');
   // A redirect to the app's internal address must point back through the portal.
   const location = out.get('location');
   if (location) {

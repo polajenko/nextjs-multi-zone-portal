@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { forwardPage, injectBarStream, portalPage, wantsFullPage, withoutHopByHop } from './forward.js';
+import { CONDITIONAL_REQUEST_HEADERS, forwardPage, injectBarStream, portalPage, wantsFullPage, withoutHopByHop } from './forward.js';
 import { BAR_TAG } from './portal-bar.js';
 import { CSP } from './csp.js';
 
@@ -109,6 +109,41 @@ test('forwardPage fetches the page from the app and adds the portal bar', async 
   expect(res.headers.has('content-length')).toBe(false);
   expect(res.headers.has('connection')).toBe(false);
   expect(await res.text()).toBe(`<html><head>${BAR_TAG}</head><body>hi</body></html>`);
+});
+
+test('forwardPage always asks the app for the full page, never "not modified"', async () => {
+  const fetchImpl = vi.fn(async () => new Response('<head></head>', { headers: { 'content-type': 'text/html' } }));
+  await forwardPage(
+    request({
+      'if-none-match': '"abc"',
+      'if-modified-since': 'Tue, 01 Dec 2026 00:00:00 GMT',
+      'if-match': '"abc"',
+      'if-unmodified-since': 'Tue, 01 Dec 2026 00:00:00 GMT',
+      'if-range': '"abc"',
+    }),
+    target,
+    { fetchImpl },
+  );
+  const sent = fetchImpl.mock.calls[0][1].headers;
+  for (const name of CONDITIONAL_REQUEST_HEADERS) expect(sent.has(name), name).toBe(false);
+});
+
+test('forwardPage stops shared caches keeping a page and drops the app validators', async () => {
+  // A prerendered Next.js page: cacheable for a year by shared caches, with an ETag for its own HTML.
+  const fetchImpl = async () =>
+    new Response('<head></head>', {
+      headers: {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 's-maxage=31536000',
+        etag: '"77xbbe7x5v4j2"',
+        'last-modified': 'Tue, 01 Dec 2026 00:00:00 GMT',
+      },
+    });
+  const res = await forwardPage(request(), target, { fetchImpl });
+  expect(res.headers.get('cache-control')).toBe('private, no-cache');
+  expect(res.headers.has('etag')).toBe(false);
+  expect(res.headers.has('last-modified')).toBe(false);
+  expect(await res.text()).toBe(`<head>${BAR_TAG}</head>`);
 });
 
 test('forwardPage passes a non-HTML answer through untouched', async () => {
