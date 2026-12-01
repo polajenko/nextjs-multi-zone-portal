@@ -225,6 +225,7 @@ test('validateApps refuses ids that are not simple names, and keeps "portal-sess
   for (const id of ['Billing', 'bill ing', 'a/b', 7]) {
     assert.match(validateApps([{ ...billing, id }]).join('\n'), /App 1 needs an id like "billing"/);
   }
+  assert.deepEqual(validateApps([{ ...billing, id: 'team-2' }]), []);
   // An app id is the audience of its tokens; this one would make them work as a portal session.
   assert.match(validateApps([{ ...billing, id: 'portal-session' }]).join('\n'), /App 1 uses the id "portal-session", which the portal keeps for itself/);
 });

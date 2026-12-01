@@ -455,8 +455,10 @@ HS256 secret, so a team with the secret could sign any token, session tokens
 included. Entra ID removes that: apps check public keys and can't sign. Also,
 an app's answers to API calls and file requests pass through the portal
 unchanged (a plain rewrite), so an app could set a `portal_session` cookie
-there; full page loads filter it out. Both stay within "teams are trusted
-not to attack the portal" and should be closed before real use.
+there; full page loads filter it out. Team app pages are also served from the portal's
+origin, so their scripts could post to the sign-in and sign-out forms. All of
+this stays within "teams are trusted not to attack the portal" and should be
+closed before real use.
 
 If the portal grants an app but the app's own hook refuses, the user gets the
 app's 403, and its home page tile says "The app answered with an error (HTTP 403)".
