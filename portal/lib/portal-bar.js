@@ -1,3 +1,5 @@
+import { BAR_THEME, pick, readCookie } from './theme.js';
+
 // The portal's shared page frame: a header with the menu and a footer. It runs
 // in the browser on every page the portal serves, including team app pages,
 // where the proxy adds a <script> tag for it. Team apps never reference it.
@@ -7,39 +9,65 @@
 //
 // /api/nav answers { user: { name } | null, links: [{ name, href }] }. The
 // header shows "Sign in" (back to this page afterwards) or "Sign out (name)".
-export function mountPortalBar({ document, fetch, pathname, search = '', hash = '' }) {
+export function mountPortalBar({ document, fetch, pathname, search = '', hash = '', theme = null, pick, readCookie }) {
   if (document.getElementById('portal-bar') || document.getElementById('portal-footer')) return Promise.resolve(false);
 
+  // The look comes from two cookies the portal sets (see `theme` in lib/theme.js).
+  // Unknown values fall back to the defaults. Without `theme` the bar stays plain.
+  const look = theme
+    ? {
+        theme: pick(readCookie(document.cookie, theme.themeCookie), theme.themes.map((t) => t.id), theme.defaultTheme),
+        mode: pick(readCookie(document.cookie, theme.modeCookie), theme.modes.map((m) => m.id), theme.defaultMode),
+      }
+    : { theme: '', mode: '' };
+
   // Each part lives in its own shadow root, which keeps the portal's styles and
-  // the app's styles from affecting each other.
+  // the app's styles from affecting each other. The shadow root links the
+  // portal's theme variables itself: team pages do not load them. The frame
+  // div carries data-theme and data-mode, which the theme CSS selects on.
   const part = (id, html) => {
     const host = document.createElement('div');
     host.id = id;
     const shadow = host.attachShadow({ mode: 'open' });
     shadow.innerHTML = `
+      <link rel="stylesheet" href="/portal-theme.css">
       <style>
-        :host { all: initial; display: block; font: 15px/1.5 system-ui, sans-serif; color-scheme: light dark; }
-        header, footer { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; padding: .75rem 1rem;
-                         background: Canvas; color: CanvasText; }
-        header { border-bottom: 1px solid #8884; }
-        footer { border-top: 1px solid #8884; margin-top: 2rem; font-size: 13px; justify-content: space-between; }
-        nav { display: flex; flex-wrap: wrap; gap: .75rem; }
-        a { color: inherit; text-decoration: none; padding: .25rem .5rem; border-radius: 6px; }
-        header a[aria-current='page'] { background: #2563eb; color: white; }
-        footer a[aria-current='page'] { text-decoration: underline; }
-        .muted { opacity: .7; }
-        .auth { margin-left: auto; }
+        :host { all: initial; display: block; font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+        .frame { color-scheme: var(--scheme, light); }
+        .topbar { height: var(--t-topbar-h, 0); background: var(--t-topbar-bg, transparent); }
+        header, footer { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; padding: .5rem 1rem;
+                         background: var(--c-header, Canvas); color: var(--c-header-ink, CanvasText);
+                         border-bottom: 1px solid var(--c-header-line, #8884); }
+        footer { background: var(--c-footer, Canvas); color: var(--c-footer-ink, CanvasText); border: 0;
+                 margin-top: 2rem; font-size: 14px; justify-content: space-between; }
+        .brand { font-size: 17px; font-weight: 600; border-left: var(--t-marker-w, 0) solid var(--c-brand, transparent); padding-left: .5rem; }
+        nav { display: flex; flex-wrap: wrap; gap: 0 .25rem; }
+        a { color: inherit; text-decoration: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 .6rem;
+            border-bottom: 3px solid transparent; }
+        header nav a { color: var(--c-header-muted, inherit); }
+        header nav a:hover, header nav a[aria-current='page'] { color: var(--c-header-ink, inherit); }
+        header nav a[aria-current='page'] { border-bottom-color: var(--c-brand, currentColor); }
+        footer a { border-bottom: 0; text-decoration: underline; }
+        footer a[aria-current='page'] { font-weight: 600; }
+        .muted { color: var(--c-header-muted, inherit); }
+        footer .muted { color: inherit; opacity: .85; }
+        .end { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; }
+        .prefs { display: flex; flex-wrap: wrap; gap: .25rem .75rem; margin: 0; }
+        .prefs label { display: flex; align-items: center; gap: .35rem; font-size: 13px; color: var(--c-header-muted, inherit); }
+        select, .auth button { font: inherit; min-height: 44px; color: var(--c-header-ink, inherit); background: transparent;
+                       border: 1px solid var(--c-header-line, #8888); border-radius: var(--t-radius-button, 6px); padding: 0 .75rem; cursor: pointer; }
+        select { padding-right: .4rem; }
+        select option { color: var(--c-ink, CanvasText); background: var(--c-surface, Canvas); }
+        a:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--c-brand-text, currentColor); outline-offset: 2px; }
         .auth form { margin: 0; }
-        .auth button { font: inherit; color: inherit; background: none; border: 1px solid #8888; border-radius: 6px;
-                       padding: .2rem .6rem; cursor: pointer; }
       </style>
-      ${html}`;
+      <div class="frame" data-theme="${look.theme}" data-mode="${look.mode}">${html}</div>`;
     return { host, shadow };
   };
 
   const header = part(
     'portal-bar',
-    '<header><strong>Company Portal</strong><nav aria-label="Portal"><span class="muted">Loading menu…</span></nav><span class="auth"></span></header>',
+    '<div class="topbar"></div><header><strong class="brand">Company Portal</strong><nav aria-label="Portal"><span class="muted">Loading menu…</span></nav><div class="end"><form class="prefs" aria-label="Appearance"></form><span class="auth"></span></div></header>',
   );
   const footer = part(
     'portal-footer',
@@ -55,6 +83,48 @@ export function mountPortalBar({ document, fetch, pathname, search = '', hash = 
   const footerNav = footer.shadow.querySelector('nav');
   const where = footer.shadow.querySelector('.where');
   const auth = header.shadow.querySelector('.auth');
+  const prefs = header.shadow.querySelector('.prefs');
+
+  // Applies a look to the bar, and to the page itself when the portal rendered
+  // it (its <html> already has data-theme). Team pages keep their own <html>.
+  const applyLook = () => {
+    for (const { shadow } of [header, footer]) {
+      const frame = shadow.querySelector('.frame');
+      frame.setAttribute('data-theme', look.theme);
+      frame.setAttribute('data-mode', look.mode);
+    }
+    const root = document.documentElement;
+    if (root.hasAttribute('data-theme')) {
+      root.setAttribute('data-theme', look.theme);
+      root.setAttribute('data-mode', look.mode);
+    }
+  };
+
+  // Two labelled selects. A change is remembered for a year in a cookie the
+  // server reads on the next page, so the first paint is already right.
+  const addChoice = (label, options, key, cookie) => {
+    const wrap = document.createElement('label');
+    wrap.append(`${label} `);
+    const select = document.createElement('select');
+    for (const option of options) {
+      const o = document.createElement('option');
+      o.value = option.id;
+      o.textContent = option.label;
+      select.append(o);
+    }
+    select.value = look[key];
+    select.addEventListener('change', () => {
+      look[key] = select.value;
+      document.cookie = `${cookie}=${encodeURIComponent(select.value)}; Path=/; Max-Age=31536000; SameSite=Lax`;
+      applyLook();
+    });
+    wrap.append(select);
+    prefs.append(wrap);
+  };
+  if (theme) {
+    addChoice('Theme', theme.themes, 'theme', theme.themeCookie);
+    addChoice('Mode', theme.modes, 'mode', theme.modeCookie);
+  }
 
   const isCurrent = (href) =>
     href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
@@ -115,7 +185,7 @@ export function mountPortalBar({ document, fetch, pathname, search = '', hash = 
 
 // The script the browser downloads from /portal-bar.js. Built once: it only
 // changes when the portal itself is redeployed.
-export const BAR_SCRIPT = `(${mountPortalBar.toString()})({ document, fetch: window.fetch.bind(window), pathname: location.pathname, search: location.search, hash: location.hash });\n`;
+export const BAR_SCRIPT = `(${mountPortalBar.toString()})({ document, fetch: window.fetch.bind(window), pathname: location.pathname, search: location.search, hash: location.hash, theme: ${JSON.stringify(BAR_THEME)}, pick: ${pick.toString()}, readCookie: ${readCookie.toString()} });\n`;
 
 // The script's version, set once at build time in next.config.mjs. Outside a
 // build (tests, plain node) it is "dev".
