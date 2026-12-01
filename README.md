@@ -14,12 +14,12 @@ Two rules shape everything here:
 
 Five containers:
 
-| Container | What it is | Port on this machine |
+| Container | What it is | Reachable from outside |
 |---|---|---|
 | `portal` | Host app. Routes each path to the right team app, adds the portal menu, draws the home page tiles. | 3000 |
-| `billing` | Billing team app, served under `/billing` | 3001 (direct, no portal) |
-| `hr` | HR team app, served under `/hr` | 3002 (direct) |
-| `support` | Support team app, served under `/support` | 3003 (direct) |
+| `billing` | Billing team app, served under `/billing` | no, only through the portal |
+| `hr` | HR team app, served under `/hr` | no, only through the portal |
+| `support` | Support team app, served under `/support` | no, only through the portal |
 | `mongo` | One shared MongoDB server. Each team has its own database in it; the portal has one too (`portal`, for access grants). | not published |
 
 ## Run it
@@ -422,10 +422,11 @@ returns that aren't in the registry are ignored.
 ### The app access hook (optional)
 
 **What protects a team app is the portal hook plus the fact that only the
-portal is reachable.** Team apps should publish no address of their own. (The
-direct ports 3001-3003 in `compose.yaml` are for debugging and are due to be
-removed.) An app without a hook builds, runs and works normally behind the
-portal, as support does here.
+portal is reachable.** Team apps publish no address of their own: `compose.yaml`
+gives them no ports, so a bookmark or a guessed address can't skip the portal.
+For debugging, `docker compose -f compose.yaml -f compose.debug.yaml up -d`
+publishes them on this machine only (127.0.0.1). An app without a hook builds,
+runs and works normally behind the portal, as support does here.
 
 The portal sends `Authorization: Bearer <token>` to every app anyway, so a team
 can add its own check at any time without a portal change:

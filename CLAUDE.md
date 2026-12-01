@@ -1,0 +1,60 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+A Next.js 16 **Multi-Zones** monorepo: a host app (`portal/`) and independently built and deployed team apps (`apps/billing`, `apps/hr`, `apps/support`), each its own container, sharing one MongoDB server (one database per app). `README.md` has the full design, diagrams and failure table.
+
+## Commands
+
+Run everything from the repo root unless noted.
+
+```bash
+docker compose up --build -d            # whole stack; portal on http://localhost:3000 (also works with podman compose)
+docker compose up --build -d billing    # rebuild/redeploy one app only
+docker compose logs portal              # registry and access-check problems are logged here
+docker compose config --quiet           # validate compose.yaml (CI does this)
+
+cd <app> && npm ci                      # each app has its own package.json and lockfile; there is no root package
+cd <app> && npm test                    # Vitest with coverage; FAILS below 90% lines/branches/functions/statements
+cd <app> && npx vitest run lib/registry.test.js            # one test file
+cd <app> && npx vitest run -t "fetchWidget gives up"       # tests matching a name
+cd <app> && npm run build               # Next.js production build (standalone output)
+
+node scripts/check-boundaries.mjs       # fails if any app reaches a file outside its own folder
+git diff --name-only main | node scripts/changed-apps.mjs   # which app folders CI would build
+node --test scripts/check-boundaries.test.mjs scripts/changed-apps.test.mjs
+```
+
+`<app>` is `portal`, `apps/billing`, `apps/hr` or `apps/support`. There is no linter configured.
+
+## Architecture rules (owner decisions, keep them)
+
+- **Team apps know nothing about the portal**: no imports from `portal/`, no portal URLs, no portal APIs. Shared helpers (`lib/db.js`, `lib/http.js`, `lib/auth.js`, vitest config) are deliberately **copied** into each app, not shared. `scripts/check-boundaries.mjs` enforces this in CI.
+- **The portal knows almost nothing about team apps**: only the entries in `portal/config/apps.json` (id, name, path, origin, optional roles) and the published widget JSON format. No team-specific code in `portal/`.
+- **A failing team app must never crash the portal**: every portal call into an app has a timeout and turns failure into a per-tile or per-page message. Keep new code to that standard.
+- **Team apps publish no address of their own**; only the portal is reachable. The portal's access hook is the guarantee; the app-level hook is optional.
+- Must keep working under Podman: fully qualified image names (`docker.io/library/...`), no BuildKit-only Dockerfile syntax, non-root `node` user, no `depends_on` health conditions, `:z` on bind mounts.
+
+## How a request flows (spans several files)
+
+- `portal/proxy.js` (Next 16 "Proxy", formerly Middleware) runs on every request. `lib/registry.js` reads `config/apps.json` **at runtime** (cached by file mtime; a broken edit keeps the last good list), so adding an app needs no portal rebuild. `matchApp` finds which app owns the path.
+- Full browser page loads (`wantsFullPage` in `lib/forward.js`) are fetched by `forwardPage`, which streams the HTML and injects `<script src="/portal-bar.js?v=...">` before `</head>`. Everything else (API calls, `_next` assets, RSC navigation) is a plain `NextResponse.rewrite`; `experimental.proxyTimeout` in `next.config.mjs` bounds those.
+- `lib/portal-bar.js` is the shared header and footer, served as **source text** (`mountPortalBar.toString()`), so `mountPortalBar` must stay self-contained (no imports, no outer variables). It mounts its elements as children of `<html>` *beside* `<body>`, never inside it, because React hydration removes unexpected nodes in `<body>` (React error #418). The `?v=` version is a hash of that file plus `package-lock.json`, computed in `portal/next.config.mjs` and baked in via `env`.
+- Home page tiles: `app/page.jsx` fetches each app's `GET /<path>/api/widget` server-side through `lib/widgets.js`, which never throws; `validateWidget` is strict (portal-relative links only, text or number values) so team data can't break rendering or send users off-site. Each tile has its own `Suspense`.
+- Each team app sets `basePath` from `lib/base.js`. Its UI is client-side (`'use client'` pages calling `lib/api.js` `fetchList`); its server-side API routes in `app/api/*/route.js` read Mongo via `lib/db.js` and seed sample data on first read (unique index makes concurrent seeding safe).
+
+## Sign-in and access control (stand-in for Entra ID)
+
+- `portal/lib/dev-idp.js` plus the `/sign-in` page are a **development stand-in**: pick a user from `config/demo-users.json`, get an HS256 JWT (`lib/jwt.js`, secret `AUTH_TOKEN_SECRET`, min 32 chars) in the HttpOnly `portal_session` cookie. Swapping in Entra should touch only these.
+- `portal/access/policy.js` is **the portal access hook** (`allowedApps(user, apps, { db })`), the place for custom rules including database lookups. `lib/access.js` runs it, caches answers about 60 s and **fails closed** (errors mean no access and a 503, never an open door). The same answer drives routing, `/api/nav` and the home tiles.
+- Apps never see the session token (its `aud` is `portal-session`, accepted only by the portal). For each forwarded request and widget fetch the portal strips `portal_session` and signs a separate 5-minute token whose `aud` is that app's id, sent as `Authorization: Bearer`. An app checking tokens accepts only its own id.
+- Team apps publish no ports in `compose.yaml`; only the portal is reachable. `compose.debug.yaml` publishes them on 127.0.0.1 for debugging only.
+- **App hook is optional**: an app may add `proxy.js` + `access.js` + `lib/auth.js` (billing and hr do; support deliberately does not) to verify the token itself and apply its own `authorize(user, request)`. Never make CI require it.
+
+## CI and repository
+
+- One workflow, `.github/workflows/ci.yml`: finds changed app folders (`scripts/changed-apps.mjs`), runs `app-ci.yml` per changed app (npm ci, test with the 90% gate, build, docker build), runs the boundary and compose checks, and ends with a single **`CI ok`** job. Branch protection on `main` requires only `CI ok`; new folders under `apps/` are picked up automatically.
+- GitHub: `polajenko/nextjs-multi-zone-portal` (public). `main` is protected by the "Protect main" ruleset (PR plus code-owner approval, `CI ok`, no force push); the owner can bypass.
+- Pin the `mongodb` driver to `~7.4.0`: a local guard refuses newer versions.

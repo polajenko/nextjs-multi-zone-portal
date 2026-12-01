@@ -36,6 +36,8 @@ services:
     # app only shows as an unavailable tile and page; a missing Mongo makes the
     # access check answer "try again" (503) until it is back.
 
+  # Team apps publish no ports: only the portal can reach them, over the compose
+  # network. To open one directly while debugging, use compose.debug.yaml.
   billing:
     build: ./apps/billing
     restart: unless-stopped
@@ -43,8 +45,6 @@ services:
       MONGO_URL: mongodb://mongo:27017
       MONGO_DB: billing # each team has its own database in the shared Mongo
       AUTH_TOKEN_SECRET: *dev-auth-token-secret # DEV ONLY, see the top of this file
-    ports:
-      - "3001:3000" # direct access, for debugging one team app on its own
     depends_on:
       - mongo
 
@@ -55,8 +55,6 @@ services:
       MONGO_URL: mongodb://mongo:27017
       MONGO_DB: hr # each team has its own database in the shared Mongo
       AUTH_TOKEN_SECRET: *dev-auth-token-secret # DEV ONLY, see the top of this file
-    ports:
-      - "3002:3000"
     depends_on:
       - mongo
 
@@ -67,8 +65,6 @@ services:
       MONGO_URL: mongodb://mongo:27017
       MONGO_DB: support # each team has its own database in the shared Mongo
       AUTH_TOKEN_SECRET: *dev-auth-token-secret # DEV ONLY, see the top of this file
-    ports:
-      - "3003:3000"
     depends_on:
       - mongo
 
