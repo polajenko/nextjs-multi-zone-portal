@@ -7,7 +7,7 @@ export default defineConfig({
     exclude: ['node_modules/**', '.next/**'],
     coverage: {
       provider: 'v8',
-      include: ['app/**/*.{js,jsx}', 'lib/**/*.js'],
+      include: ['app/**/*.{js,jsx}', 'lib/**/*.js', 'proxy.js', 'access.js'],
       exclude: ['**/*.test.{js,jsx}'],
       reporter: ['text'],
       // The test run fails if coverage drops below 90%.

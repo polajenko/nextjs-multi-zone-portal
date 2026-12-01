@@ -6,6 +6,7 @@ vi.mock('../../lib/db.js', async (importOriginal) => ({ ...(await importOriginal
 const { getDb } = await import('../../lib/db.js');
 const employeesRoute = await import('./employees/route.js');
 const widgetRoute = await import('./widget/route.js');
+const adminRoute = await import('./admin/route.js');
 
 const rows = [
   { email: 'a@x.com', name: 'Ada', team: 'Eng', status: 'active' },
@@ -37,9 +38,15 @@ test('GET /hr/api/widget returns the widget built from Mongo data', async () => 
   expect(body.items.map((i) => i.value)).toEqual([1, 1, 0]);
 });
 
+test('GET /hr/api/admin counts employees per team', async () => {
+  getDb.mockResolvedValue(fakeDb([...rows, { email: 'c@x.com', name: 'Cy', team: 'Eng', status: 'active' }]));
+  expect(await (await adminRoute.GET()).json()).toEqual({ byTeam: { Eng: 2, Ops: 1 } });
+});
+
 test.each([
   ['employees', employeesRoute],
   ['widget', widgetRoute],
+  ['admin', adminRoute],
 ])('GET /hr/api/%s answers 503 when Mongo is down', async (_name, route) => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   getDb.mockRejectedValue(new Error('connection refused'));
@@ -51,4 +58,5 @@ test.each([
 test('both routes are marked dynamic so they are never cached at build time', () => {
   expect(employeesRoute.dynamic).toBe('force-dynamic');
   expect(widgetRoute.dynamic).toBe('force-dynamic');
+  expect(adminRoute.dynamic).toBe('force-dynamic');
 });
