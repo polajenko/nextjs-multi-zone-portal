@@ -26,7 +26,14 @@ function createAppUsers(mongo, env, log) {
       log(`create-app-users: "${name}" user exists, left as it is.`);
       continue;
     }
-    database.createUser({ user: name, pwd, roles: [{ role: 'readWrite', db: name }] });
+    try {
+      database.createUser({ user: name, pwd, roles: [{ role: 'readWrite', db: name }] });
+    } catch (err) {
+      // 51003: made a moment ago by Mongo's own first-start run of this script.
+      if (err.code !== 51003) throw err;
+      log(`create-app-users: "${name}" user exists, left as it is.`);
+      continue;
+    }
     created.push(name);
   }
   return created;

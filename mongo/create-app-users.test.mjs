@@ -48,6 +48,16 @@ test('users that exist are left alone, so running it again on a shell only adds 
   assert.deepEqual(run(all, ['portal', 'billing', 'hr', 'support']).users, []);
 });
 
+test('a user made at the same moment by another run counts as existing; other errors stop the script', () => {
+  const printed = [];
+  const failWith = (code) => ({
+    getSiblingDB: () => ({ getUser: () => null, createUser: () => { throw Object.assign(new Error('x'), { code }); } }),
+  });
+  vm.runInNewContext(source, { db: failWith(51003), process: { env: { HR_DB_PASSWORD: 'h' } }, print: (m) => printed.push(m) }, { filename: file.pathname });
+  assert.ok(printed.includes('create-app-users: "hr" user exists, left as it is.'));
+  assert.throws(() => vm.runInNewContext(source, { db: failWith(13), process: { env: { HR_DB_PASSWORD: 'h' } }, print: () => {} }, { filename: file.pathname }), /x/);
+});
+
 // The shell (compose.yaml) and the demo add-on (compose.apps.yaml) together.
 const compose = ['../compose.yaml', '../compose.apps.yaml'].map((f) => readFileSync(new URL(f, import.meta.url), 'utf8')).join('\n');
 

@@ -1,7 +1,7 @@
 # The one CI workflow. It runs on every push to main and every pull request:
 #   1. find which app folders changed (scripts/changed-apps.mjs)
 #   2. test and build only those apps, in parallel (app-ci.yml)
-#   3. repository-wide checks: app boundaries and compose.yaml
+#   3. repository-wide checks: app boundaries and the compose files
 #   4. "CI ok" passes when everything that had to run passed
 # Make "CI ok" the only required check in branch protection. Apps that were not
 # changed show as skipped, which "CI ok" accepts, so no check is left waiting.
@@ -85,16 +85,17 @@ jobs:
           --test-coverage-include=scripts/changed-apps.mjs
           --test-coverage-include=scripts/derive-app-key.mjs
           --test-coverage-include=scripts/setup-env.mjs
+          --test-coverage-include=scripts/demo-apps.mjs
           --test-coverage-include=mongo/init/create-app-users.js
           --test-coverage-lines=90 --test-coverage-branches=90 --test-coverage-functions=90
           scripts/check-boundaries.test.mjs scripts/changed-apps.test.mjs
           scripts/derive-app-key.test.mjs scripts/setup-env.test.mjs
-          mongo/create-app-users.test.mjs
+          scripts/demo-apps.test.mjs mongo/create-app-users.test.mjs
       - name: No app reaches into another app's folder
         run: node scripts/check-boundaries.mjs
 
   compose:
-    name: compose.yaml is valid
+    name: Compose files are valid
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -104,8 +105,12 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - name: Validate compose.yaml (with throwaway secrets)
-        run: node scripts/setup-env.mjs && docker compose config --quiet
+      - name: Validate the shell, the shell with the demo apps, and with debugging (throwaway secrets)
+        run: |
+          node scripts/setup-env.mjs
+          docker compose -f compose.yaml config --quiet
+          docker compose -f compose.yaml -f compose.apps.yaml config --quiet
+          docker compose -f compose.yaml -f compose.apps.yaml -f compose.debug.yaml config --quiet
 
   ci-ok:
     name: CI ok
