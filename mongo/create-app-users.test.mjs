@@ -43,7 +43,9 @@ test('the compose file gives the mongo container a password for every app databa
 test('each service connects as its own user, with the password the init script gives that user', () => {
   const compose = readFileSync(new URL('../compose.yaml', import.meta.url), 'utf8');
   for (const name of ['portal', 'billing', 'hr', 'support']) {
-    const pwd = new RegExp(`${name.toUpperCase()}_DB_PASSWORD: (\\S+)`).exec(compose)[1];
-    assert.match(compose, new RegExp(`MONGO_URL: mongodb://${name}:${pwd}@mongo:27017/\\?authSource=${name} `));
+    // Both the mongo container and the service read the same .env variable.
+    const variable = `\\$\\{${name.toUpperCase()}_DB_PASSWORD:\\?[^}]*\\}`;
+    assert.match(compose, new RegExp(`${name.toUpperCase()}_DB_PASSWORD: ${variable}`));
+    assert.match(compose, new RegExp(`MONGO_URL: mongodb://${name}:${variable}@mongo:27017/\\?authSource=${name}\\n`));
   }
 });
