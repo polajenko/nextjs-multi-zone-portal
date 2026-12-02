@@ -1,0 +1,90 @@
+# THE DEMO ADD-ON: three team apps (billing, hr, support), the demo app
+# registry, demo users and grants, and the development sign-in stand-in.
+# It only works layered on top of compose.yaml:
+#   node scripts/demo-apps.mjs install   # add to a running shell (or a stopped one)
+#   node scripts/demo-apps.mjs remove    # back to the empty shell
+# Add --podman to either for podman-compose. By hand:
+#   docker compose -f compose.yaml -f compose.apps.yaml up --build -d
+#
+# Networks. Each team app sits on its own private network shared only with the
+# portal (app-<name>), plus its own private network to Mongo (db-<name>). Team
+# apps share no network with each other, so one app can't call another app
+# directly; everything goes through the portal and its access check.
+# Every app-* and db-* network is `internal: true`: no traffic leaves it, not
+# to other networks, not to this machine and not to the internet. Verified on
+# Docker, and on Podman 6.2 with podman-compose 1.6 (macOS), where the apps
+# can't reach the Podman VM's own services either. Podman does not keep plain
+# (non-internal) networks apart on its own, so keep these internal.
+# Adding an app: give it its own app-<name> and db-<name> networks (both
+# internal), and add app-<name> to the portal and db-<name> to mongo.
+#
+# Database users. mongo/init/create-app-users.js makes one user per app. On an
+# empty volume Mongo runs it by itself; on a shell that already has data,
+# `demo-apps.mjs install` runs it again (it skips users that exist).
+
+services:
+  mongo:
+    environment:
+      BILLING_DB_PASSWORD: ${BILLING_DB_PASSWORD:?run node scripts/setup-env.mjs}
+      HR_DB_PASSWORD: ${HR_DB_PASSWORD:?run node scripts/setup-env.mjs}
+      SUPPORT_DB_PASSWORD: ${SUPPORT_DB_PASSWORD:?run node scripts/setup-env.mjs}
+    # Only the extra networks: Docker merges these lists with compose.yaml's,
+    # podman-compose appends them, so repeating one would list it twice.
+    networks: [db-billing, db-hr, db-support]
+
+  portal:
+    volumes:
+      # The demo registry, users and grants. Mounted beside /app/config (not over
+      # it), and chosen with the variables below.
+      - ./demo/portal-config:/app/demo-config:ro,z
+    environment:
+      AUTH_PROVIDER: dev # the development sign-in stand-in: pick a demo user, no password
+      APPS_FILE: /app/demo-config/apps.json
+      DEMO_USERS_FILE: /app/demo-config/demo-users.json
+      DEMO_GRANTS_FILE: /app/demo-config/demo-grants.json
+    networks: [app-billing, app-hr, app-support] # added to compose.yaml's, as for mongo
+
+  # Team apps publish no ports: only the portal can reach them, over each app's
+  # own network. To open one directly while debugging, use compose.debug.yaml.
+  billing:
+    build: ./apps/billing
+    restart: unless-stopped
+    environment:
+      MONGO_URL: mongodb://billing:${BILLING_DB_PASSWORD:?run node scripts/setup-env.mjs}@mongo:27017/?authSource=billing
+      MONGO_DB: billing # each team has its own database in the shared Mongo
+      # This app's own token key, derived from the master secret.
+      APP_TOKEN_KEY: ${BILLING_APP_TOKEN_KEY:?run node scripts/setup-env.mjs}
+    networks: [app-billing, db-billing]
+    depends_on:
+      - mongo
+
+  hr:
+    build: ./apps/hr
+    restart: unless-stopped
+    environment:
+      MONGO_URL: mongodb://hr:${HR_DB_PASSWORD:?run node scripts/setup-env.mjs}@mongo:27017/?authSource=hr
+      MONGO_DB: hr # each team has its own database in the shared Mongo
+      # This app's own token key, derived from the master secret.
+      APP_TOKEN_KEY: ${HR_APP_TOKEN_KEY:?run node scripts/setup-env.mjs}
+    networks: [app-hr, db-hr]
+    depends_on:
+      - mongo
+
+  support:
+    build: ./apps/support
+    restart: unless-stopped
+    environment:
+      MONGO_URL: mongodb://support:${SUPPORT_DB_PASSWORD:?run node scripts/setup-env.mjs}@mongo:27017/?authSource=support
+      MONGO_DB: support # each team has its own database in the shared Mongo
+      # No token key: support has no app hook and relies on the portal's check.
+    networks: [app-support, db-support]
+    depends_on:
+      - mongo
+
+networks:
+  app-billing: { internal: true }
+  app-hr: { internal: true }
+  app-support: { internal: true }
+  db-billing: { internal: true }
+  db-hr: { internal: true }
+  db-support: { internal: true }

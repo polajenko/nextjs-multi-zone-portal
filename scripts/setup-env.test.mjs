@@ -16,9 +16,9 @@ const parse = (text) =>
       .map((l) => l.split('=')),
   );
 
-test('envFileText has every variable compose.yaml needs, each one set', () => {
+test('envFileText has every variable compose.yaml and compose.apps.yaml need, each one set', () => {
   const env = parse(envFileText());
-  const compose = readFileSync(new URL('../compose.yaml', import.meta.url), 'utf8');
+  const compose = ['../compose.yaml', '../compose.apps.yaml'].map((f) => readFileSync(new URL(f, import.meta.url), 'utf8')).join('\n');
   const needed = [...new Set([...compose.matchAll(/\$\{(\w+):\?/g)].map((m) => m[1]))];
   assert.ok(needed.length >= 8);
   for (const name of needed) assert.match(env[name] ?? '', /^[0-9a-f]{64}$/, name);

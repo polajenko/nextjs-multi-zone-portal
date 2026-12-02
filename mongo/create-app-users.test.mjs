@@ -8,10 +8,16 @@ import vm from 'node:vm';
 const file = new URL('./init/create-app-users.js', import.meta.url);
 const source = readFileSync(file, 'utf8');
 
-function run(env) {
+// `existing` lists users already in the database (getUser returns null for others, as mongosh does).
+function run(env, existing = []) {
   const users = [];
   const printed = [];
-  const db = { getSiblingDB: (name) => ({ createUser: (spec) => users.push({ db: name, ...spec }) }) };
+  const db = {
+    getSiblingDB: (name) => ({
+      getUser: (user) => (existing.includes(user) && user === name ? { user, db: name } : null),
+      createUser: (spec) => users.push({ db: name, ...spec }),
+    }),
+  };
   vm.runInNewContext(source, { db, process: { env }, print: (m) => printed.push(m) }, { filename: file.pathname });
   return { users: JSON.parse(JSON.stringify(users)), printed };
 }
@@ -34,14 +40,29 @@ test('a missing or empty password skips that user with a message, never creates 
   assert.match(printed[0], /no PORTAL_DB_PASSWORD, so no "portal" user was created/);
 });
 
-test('the compose file gives the mongo container a password for every app database', () => {
-  const compose = readFileSync(new URL('../compose.yaml', import.meta.url), 'utf8');
+test('users that exist are left alone, so running it again on a shell only adds the new ones', () => {
+  const all = { PORTAL_DB_PASSWORD: 'p', BILLING_DB_PASSWORD: 'b', HR_DB_PASSWORD: 'h', SUPPORT_DB_PASSWORD: 's' };
+  const { users, printed } = run(all, ['portal']);
+  assert.deepEqual(users.map((u) => u.user), ['billing', 'hr', 'support']);
+  assert.deepEqual(printed, ['create-app-users: "portal" user exists, left as it is.']);
+  assert.deepEqual(run(all, ['portal', 'billing', 'hr', 'support']).users, []);
+});
+
+// The shell (compose.yaml) and the demo add-on (compose.apps.yaml) together.
+const compose = ['../compose.yaml', '../compose.apps.yaml'].map((f) => readFileSync(new URL(f, import.meta.url), 'utf8')).join('\n');
+
+test('the shell gives mongo only the portal password, and has no team app in it', () => {
+  const shell = readFileSync(new URL('../compose.yaml', import.meta.url), 'utf8');
+  assert.match(shell, /PORTAL_DB_PASSWORD: /);
+  assert.doesNotMatch(shell, /\b(billing|hr|support)\b/i);
+});
+
+test('the compose files give the mongo container a password for every app database', () => {
   for (const name of ['PORTAL', 'BILLING', 'HR', 'SUPPORT']) assert.match(compose, new RegExp(`${name}_DB_PASSWORD: `));
   assert.match(compose, /\.\/mongo\/init:\/docker-entrypoint-initdb\.d:ro,z/);
 });
 
 test('each service connects as its own user, with the password the init script gives that user', () => {
-  const compose = readFileSync(new URL('../compose.yaml', import.meta.url), 'utf8');
   for (const name of ['portal', 'billing', 'hr', 'support']) {
     // Both the mongo container and the service read the same .env variable.
     const variable = `\\$\\{${name.toUpperCase()}_DB_PASSWORD:\\?[^}]*\\}`;
