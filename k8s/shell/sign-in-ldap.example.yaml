@@ -1,0 +1,35 @@
+# TEMPLATE ONLY, not part of the kustomization: the settings for LDAP sign-in
+# on Kubernetes. Copy it, fill in your directory, and apply it next to the
+# shell. The service account's password goes in portal-secrets
+# (LDAP_BIND_PASSWORD, see secret.example.yaml), never here. Then restart the
+# portal: kubectl rollout restart deployment/portal. See "LDAP sign-in" in
+# README.md for every setting.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: portal-sign-in
+data:
+  AUTH_PROVIDER: ldap
+  LDAP_URL: ldaps://ldap.example.org
+  LDAP_BIND_DN: cn=portal-reader,ou=services,dc=example,dc=org
+  LDAP_USER_BASE: ou=people,dc=example,dc=org
+  LDAP_USER_FILTER: (uid={username})
+  LDAP_ID_ATTRIBUTE: uid
+  LDAP_NAME_ATTRIBUTE: cn
+  # Leave LDAP_GROUP_BASE out to read groups from the user's memberOf.
+  LDAP_GROUP_BASE: ou=groups,dc=example,dc=org
+  LDAP_GROUP_FILTER: (member={dn})
+  LDAP_ROLE_MAP: '{"cn=portal-admins,ou=groups,dc=example,dc=org": ["admin"]}'
+  # Only when the directory's certificate is signed by a private CA:
+  LDAP_CA_FILE: /app/ldap-ca/ca.crt
+---
+# Only with a private CA: its certificate (public, not a secret).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: portal-ldap-ca
+data:
+  ca.crt: |
+    -----BEGIN CERTIFICATE-----
+    REPLACE_ME
+    -----END CERTIFICATE-----

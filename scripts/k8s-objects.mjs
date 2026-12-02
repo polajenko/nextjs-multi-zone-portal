@@ -6,7 +6,8 @@
 //   node scripts/k8s-objects.mjs shell | kubectl apply -f -   # before: kubectl apply -k k8s/shell
 //   node scripts/k8s-objects.mjs demo  | kubectl apply -f -   # before: kubectl apply -k k8s/demo
 //
-// shell: portal-secrets, mongo-secrets, and mongo-init (mongo/init/create-app-users.js).
+// shell: portal-secrets (with LDAP_BIND_PASSWORD when .env has it), mongo-secrets,
+//        and mongo-init (mongo/init/create-app-users.js).
 // demo:  the demo apps' Secrets and portal-demo-config (demo/portal-config).
 // The output is JSON, which kubectl reads as YAML. It holds secrets: don't save it.
 import { readFileSync } from 'node:fs';
@@ -44,7 +45,12 @@ export function objects(action, env, read) {
   if (missing.length > 0) throw new Error(`.env has no ${missing.join(', ')}. Run node scripts/setup-env.mjs (or add them).`);
   if (action === 'shell') {
     return [
-      secret('portal-secrets', { AUTH_TOKEN_SECRET: env.AUTH_TOKEN_SECRET, MONGO_URL: mongoUrl('portal', env.PORTAL_DB_PASSWORD) }),
+      secret('portal-secrets', {
+        AUTH_TOKEN_SECRET: env.AUTH_TOKEN_SECRET,
+        MONGO_URL: mongoUrl('portal', env.PORTAL_DB_PASSWORD),
+        // Optional: the LDAP service account's password, when .env has one.
+        ...(env.LDAP_BIND_PASSWORD && { LDAP_BIND_PASSWORD: env.LDAP_BIND_PASSWORD }),
+      }),
       secret('mongo-secrets', { MONGO_INITDB_ROOT_PASSWORD: env.MONGO_ROOT_PASSWORD, PORTAL_DB_PASSWORD: env.PORTAL_DB_PASSWORD }),
       configMap('mongo-init', { 'create-app-users.js': read('mongo/init/create-app-users.js') }),
     ];

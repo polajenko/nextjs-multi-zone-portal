@@ -107,14 +107,17 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - name: Validate the shell, the shell with the demo apps, and with debugging (throwaway secrets)
+      - name: Validate the shell, the shell with the demo apps, with debugging, and the LDAP test overlay (throwaway secrets)
         run: |
           node scripts/setup-env.mjs
           docker compose -f compose.yaml config --quiet
           docker compose -f compose.yaml -f compose.apps.yaml config --quiet
           docker compose -f compose.yaml -f compose.apps.yaml -f compose.debug.yaml config --quiet
+          docker compose -f compose.yaml -f compose.ldap-test.yaml config --quiet
       - name: The Kubernetes shell and demo manifests build
-        run: kubectl kustomize k8s/shell > /dev/null && kubectl kustomize k8s/demo > /dev/null
+        run: |
+          kubectl kustomize k8s/shell > /dev/null && kubectl kustomize k8s/demo > /dev/null
+          kubectl create --dry-run=client --validate=false -f k8s/shell/sign-in-ldap.example.yaml -o name
 
   ci-ok:
     name: CI ok

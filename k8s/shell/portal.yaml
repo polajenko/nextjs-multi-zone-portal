@@ -37,6 +37,16 @@ spec:
             - name: MONGO_URL
               valueFrom: { secretKeyRef: { name: portal-secrets, key: MONGO_URL, optional: true } }
             - { name: MONGO_DB, value: portal }
+            # LDAP sign-in (optional; see "LDAP sign-in" in README.md). The
+            # service account's password comes from portal-secrets.
+            - name: LDAP_BIND_PASSWORD
+              valueFrom: { secretKeyRef: { name: portal-secrets, key: LDAP_BIND_PASSWORD, optional: true } }
+          # The other sign-in settings (AUTH_PROVIDER=ldap, LDAP_URL, ...) come
+          # from the optional portal-sign-in ConfigMap; sign-in-ldap.example.yaml
+          # shows its shape. Without it nobody can sign in. Values under `env`
+          # above win over it.
+          envFrom:
+            - configMapRef: { name: portal-sign-in, optional: true }
           # /api/health reads no session, registry or database.
           readinessProbe:
             httpGet: { path: /api/health, port: http }
@@ -56,7 +66,12 @@ spec:
             - { name: config, mountPath: /app/config, readOnly: true }
             - { name: next-cache, mountPath: /app/.next/cache } # Next.js writes here
             - { name: tmp, mountPath: /tmp }
+            # The CA that signed the directory's certificate, for
+            # LDAP_CA_FILE=/app/ldap-ca/ca.crt (optional ConfigMap portal-ldap-ca).
+            - { name: ldap-ca, mountPath: /app/ldap-ca, readOnly: true }
       volumes:
+        - name: ldap-ca
+          configMap: { name: portal-ldap-ca, optional: true }
         - name: config
           configMap: { name: portal-config }
         - name: next-cache

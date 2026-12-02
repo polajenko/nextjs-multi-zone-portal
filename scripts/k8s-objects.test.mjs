@@ -26,6 +26,13 @@ test('shell: the portal and Mongo Secrets, and the Mongo user script, with nothi
   assert.doesNotMatch(JSON.stringify(o['portal-secrets']) + JSON.stringify(o['mongo-secrets']), /billing|hr|support|bk|hk/);
 });
 
+test('shell: LDAP_BIND_PASSWORD goes into portal-secrets only when .env has it', () => {
+  const o = byName(objects('shell', { ...ENV, LDAP_BIND_PASSWORD: 'ldap-pw' }, read));
+  assert.equal(o['portal-secrets'].stringData.LDAP_BIND_PASSWORD, 'ldap-pw');
+  assert.equal(byName(objects('shell', { ...ENV, LDAP_BIND_PASSWORD: '' }, read))['portal-secrets'].stringData.LDAP_BIND_PASSWORD, undefined);
+  assert.doesNotMatch(JSON.stringify(byName(objects('demo', { ...ENV, LDAP_BIND_PASSWORD: 'ldap-pw' }, read))), /ldap-pw/);
+});
+
 test('demo: each app gets its own user and key only, all labelled so they can be removed together', () => {
   const o = byName(objects('demo', ENV, read));
   assert.deepEqual(o['billing-secrets'].stringData, { MONGO_URL: 'mongodb://billing:b@mongo:27017/?authSource=billing', APP_TOKEN_KEY: 'bk' });
