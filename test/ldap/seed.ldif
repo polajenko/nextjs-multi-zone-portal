@@ -1,0 +1,63 @@
+# TEST DATA ONLY for compose.ldap-test.yaml. Made-up people and passwords,
+# never used anywhere real. Loaded once into an empty test directory.
+#   alice / alice-test-pw  -> group portal-admins (role admin)
+#   bob   / bob-test-pw    -> group billing (role billing)
+#   dave  / dave-test-pw   -> no groups (no roles)
+#   twin  / twin-test-pw   -> two entries with the same uid (always refused)
+
+dn: ou=people,dc=example,dc=org
+objectClass: organizationalUnit
+ou: people
+
+dn: ou=contractors,dc=example,dc=org
+objectClass: organizationalUnit
+ou: contractors
+
+dn: ou=groups,dc=example,dc=org
+objectClass: organizationalUnit
+ou: groups
+
+dn: uid=alice,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: alice
+cn: Alice Example
+sn: Example
+userPassword: alice-test-pw
+
+dn: uid=bob,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: bob
+cn: Bob Example
+sn: Example
+userPassword: bob-test-pw
+
+dn: uid=dave,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: dave
+cn: Dave Example
+sn: Example
+userPassword: dave-test-pw
+
+dn: uid=twin,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: twin
+cn: Twin One
+sn: One
+userPassword: twin-test-pw
+
+dn: uid=twin,ou=contractors,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: twin
+cn: Twin Two
+sn: Two
+userPassword: twin-test-pw
+
+dn: cn=portal-admins,ou=groups,dc=example,dc=org
+objectClass: groupOfNames
+cn: portal-admins
+member: uid=alice,ou=people,dc=example,dc=org
+
+dn: cn=billing,ou=groups,dc=example,dc=org
+objectClass: groupOfNames
+cn: billing
+member: uid=bob,ou=people,dc=example,dc=org

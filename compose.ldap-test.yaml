@@ -1,0 +1,63 @@
+# TEST ONLY: a throwaway OpenLDAP directory and the shell's portal switched to
+# AUTH_PROVIDER=ldap, to try LDAP sign-in against a real server. Never use it
+# for anything real: the people, passwords and admin password below are made
+# up (see test/ldap/seed.ldif).
+#   podman-compose -f compose.yaml -f compose.ldap-test.yaml up --build -d
+#   podman-compose -f compose.yaml -f compose.ldap-test.yaml down -v   # -v also drops the test certificates
+# (docker compose works the same.) Sign in at http://localhost:3000/sign-in as
+# alice / alice-test-pw (admin), bob / bob-test-pw (billing) or dave /
+# dave-test-pw (no roles). See "LDAP sign-in" in README.md.
+#
+# TLS. The portal talks ldaps:// with certificate checks on. On the first
+# start, test/ldap/make-certs.sh makes a fresh test CA and a server
+# certificate for "openldap" in the ldap-test-certs volume, and deletes the
+# CA's private key. The portal trusts that CA through LDAP_CA_FILE. Nothing is
+# committed. (The image's own built-in CA is not used: its key ships inside
+# the public image.)
+#
+# Lists only the networks it adds (podman-compose appends lists).
+
+services:
+  openldap:
+    image: docker.io/osixia/openldap:1.5.0
+    hostname: openldap # the name in the generated server certificate
+    # Makes the test certificates, then starts the server as usual
+    # (--copy-service copies the seed file in before loading it).
+    entrypoint: ["/bin/sh", "/ldap-test/make-certs.sh"]
+    environment:
+      LDAP_ORGANISATION: Example
+      LDAP_DOMAIN: example.org
+      LDAP_ADMIN_PASSWORD: test-only-admin-pw
+      # The portal's service account: cn=readonly,dc=example,dc=org, read access only.
+      LDAP_READONLY_USER: "true"
+      LDAP_READONLY_USER_USERNAME: readonly
+      LDAP_READONLY_USER_PASSWORD: test-only-reader-pw
+      LDAP_TLS_VERIFY_CLIENT: never # no client certificates
+    volumes:
+      - ./test/ldap/make-certs.sh:/ldap-test/make-certs.sh:ro,z
+      - ./test/ldap/seed.ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom/50-seed.ldif:ro,z
+      - ldap-test-certs:/container/service/slapd/assets/certs
+    networks: [ldap-test]
+    # No data volume: every start loads the seed file into an empty directory.
+
+  portal:
+    volumes:
+      - ldap-test-certs:/ldap-certs:ro
+    environment:
+      AUTH_PROVIDER: ldap
+      LDAP_URL: ldaps://openldap
+      LDAP_CA_FILE: /ldap-certs/ca.crt
+      LDAP_BIND_DN: cn=readonly,dc=example,dc=org
+      LDAP_BIND_PASSWORD: test-only-reader-pw
+      LDAP_USER_BASE: dc=example,dc=org
+      LDAP_USER_FILTER: (&(objectClass=inetOrgPerson)(uid={username}))
+      LDAP_GROUP_BASE: ou=groups,dc=example,dc=org
+      LDAP_GROUP_FILTER: (member={dn})
+      LDAP_ROLE_MAP: '{"cn=portal-admins,ou=groups,dc=example,dc=org": ["admin"], "cn=billing,ou=groups,dc=example,dc=org": ["billing"]}'
+    networks: [ldap-test]
+
+networks:
+  ldap-test: { internal: true }
+
+volumes:
+  ldap-test-certs:
