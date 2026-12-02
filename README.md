@@ -601,6 +601,10 @@ URL.
 | `LDAP_ALLOW_INSECURE` | no | `true` allows plain `ldap://`. Test only. |
 | `LDAP_ADDRESS_LIMIT` | no | `false` turns off the per-address attempt limit (below), for setups where everyone reaches the portal from one address |
 
+**Moving from `dev` to `ldap`: change `AUTH_TOKEN_SECRET` too.** A session
+token doesn't say which sign-in made it, so with the same secret a demo
+cookie (alice, admin) would stay valid for up to an hour after the switch.
+
 A missing or wrong setting turns sign-in off with a plain message on the
 sign-in page naming the setting (never its value), like a missing
 `AUTH_TOKEN_SECRET` does. It never lets anyone in.

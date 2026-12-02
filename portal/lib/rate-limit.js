@@ -27,9 +27,15 @@ export function createLimiter({ max, windowMs = WINDOW_MS, maxKeys = MAX_KEYS })
           for (const [k, e] of hits) if (e.resetAt <= now) hits.delete(k);
         }
         if (hits.size >= maxKeys) {
-          const open = [...hits].find(([, e]) => e.count < max);
-          if (!open) return false;
-          hits.delete(open[0]);
+          let dropped = false;
+          for (const [k, e] of hits) {
+            if (e.count < max) {
+              hits.delete(k);
+              dropped = true;
+              break;
+            }
+          }
+          if (!dropped) return false;
         }
         entry = { count: 0, resetAt: now + windowMs };
         hits.set(key, entry);
