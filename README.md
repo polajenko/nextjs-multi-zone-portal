@@ -49,7 +49,10 @@ node scripts/demo-apps.mjs install --podman   # the same with podman-compose (al
 `compose.apps.yaml` on top of `compose.yaml`, and adds the team apps'
 database users to Mongo. It takes a minute or two the first time, while the
 app images build. `remove` stops everything and starts the shell alone; the
-team apps' data stays in Mongo, unused. Both work whether the stack is
+team apps' data and the demo grants (for example dave's access to support)
+stay in Mongo, unused while there are no apps. Before you connect a real
+sign-in whose user ids could match the demo ones (alice, bob, carol, dave),
+clear them with `down -v`. Both work whether the stack is
 running or not. Without `--podman` they use `docker compose`. To do it by
 hand: `docker compose -f compose.yaml -f compose.apps.yaml up --build -d`.
 
@@ -357,9 +360,9 @@ kubectl apply -k k8s/shell
 node scripts/k8s-objects.mjs demo | kubectl apply -f -
 kubectl apply -k k8s/demo
 
-# Back to the shell
-kubectl delete deploy,svc,job,networkpolicy,configmap,secret -l portal-demo/part=demo-apps
+# Back to the shell: the portal first (sign-in off), then the demo objects
 kubectl apply -k k8s/shell
+kubectl delete deploy,svc,job,networkpolicy,configmap,secret -l portal-demo/part=demo-apps
 ```
 
 The demo's database user Job runs once. To run it again (for example after
@@ -404,7 +407,10 @@ open http://localhost:8080
 ```
 
 Port 8080 listens on all interfaces, so other devices on the LAN or tailnet
-can open it too. Remove the cluster with
+can open it too. With `k8s/demo` applied, that means anyone who can reach this
+machine can sign in as alice (admin) with no password. To keep it to this
+machine, set `listenAddress: 127.0.0.1` in `k8s/kind/cluster.yaml` before
+creating the cluster. Remove the cluster with
 `KIND_EXPERIMENTAL_PROVIDER=podman kind delete cluster --name portal-shell`.
 
 ## Themes

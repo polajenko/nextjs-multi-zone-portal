@@ -22,7 +22,7 @@ docker compose -f compose.yaml -f compose.apps.yaml config --quiet         # val
 
 node scripts/k8s-objects.mjs shell | kubectl apply -f - && kubectl apply -k k8s/shell   # Kubernetes shell (Secrets from .env)
 node scripts/k8s-objects.mjs demo | kubectl apply -f - && kubectl apply -k k8s/demo     # add the demo apps
-kubectl delete deploy,svc,job,networkpolicy,configmap,secret -l portal-demo/part=demo-apps && kubectl apply -k k8s/shell   # back to the shell
+kubectl apply -k k8s/shell && kubectl delete deploy,svc,job,networkpolicy,configmap,secret -l portal-demo/part=demo-apps   # back to the shell (portal first)
 
 cd <app> && npm ci                      # each app has its own package.json and lockfile; there is no root package
 cd <app> && npm test                    # Vitest with coverage; FAILS below 90% lines/branches/functions/statements

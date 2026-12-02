@@ -2,9 +2,9 @@
 # same Mongo, the demo registry and users, and the dev sign-in. See README.md.
 #   node scripts/k8s-objects.mjs demo | kubectl apply -f -   # app Secrets, demo config
 #   kubectl apply -k k8s/demo
-# Back to the shell:
-#   kubectl delete deploy,svc,job,networkpolicy,configmap,secret -l portal-demo/part=demo-apps
+# Back to the shell (the portal first, so sign-in is off before the demo goes):
 #   kubectl apply -k k8s/shell
+#   kubectl delete deploy,svc,job,networkpolicy,configmap,secret -l portal-demo/part=demo-apps
 resources:
   - ../shell
   - apps.yaml
