@@ -4,6 +4,7 @@
 #   kubectl apply -k k8s/demo
 # Back to the shell (the portal first, so sign-in is off before the demo goes):
 #   kubectl apply -k k8s/shell
+#   kubectl rollout status deployment/portal
 #   kubectl delete deploy,svc,job,networkpolicy,configmap,secret -l portal-demo/part=demo-apps
 resources:
   - ../shell

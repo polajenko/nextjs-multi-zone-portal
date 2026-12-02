@@ -362,6 +362,7 @@ kubectl apply -k k8s/demo
 
 # Back to the shell: the portal first (sign-in off), then the demo objects
 kubectl apply -k k8s/shell
+kubectl rollout status deployment/portal   # waits until the demo-mode portal is gone
 kubectl delete deploy,svc,job,networkpolicy,configmap,secret -l portal-demo/part=demo-apps
 ```
 
@@ -386,7 +387,9 @@ If you use a managed Mongo, leave `mongo.yaml` out and point `MONGO_URL` at it.
 **Network rules.** There are no compose networks in Kubernetes, so
 NetworkPolicies do the same job: Mongo accepts only pods labelled
 `portal-demo/mongo-client=true` (the portal, the demo apps and their Job), and
-the demo apps accept only the portal. They only work where the cluster's
+the demo apps accept only the portal. There is no egress rule, so unlike on
+compose's internal networks the apps can still reach the internet. They only
+work where the cluster's
 network plugin enforces NetworkPolicy. kind's default plugin (kindnet, kind
 0.33) does: a test pod and the hr app could not reach billing, support or
 Mongo, while the portal could.
