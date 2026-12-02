@@ -1,5 +1,6 @@
 import fs from 'node:fs';
-import { ISSUER, SESSION_AUDIENCE, secretProblem, sessionKey, signToken } from './jwt.js';
+import { secretProblem } from './jwt.js';
+import { SESSION_TTL_S, signSession } from './session.js';
 
 // DEVELOPMENT STAND-IN for a real identity provider (LDAP or Entra ID later).
 // Used only when AUTH_PROVIDER=dev (lib/auth-provider.js). It lists made-up
@@ -8,7 +9,7 @@ import { ISSUER, SESSION_AUDIENCE, secretProblem, sessionKey, signToken } from '
 // with no password. Everything specific to the stand-in lives in this file and
 // the /sign-in page; the rest of the portal only sees a verified token. See
 // "Swapping in Entra ID" in README.md.
-export const TOKEN_TTL_S = 60 * 60;
+export const TOKEN_TTL_S = SESSION_TTL_S;
 
 // No default: without DEMO_USERS_FILE there are no demo users.
 export function demoUsersFile(env = process.env) {
@@ -45,7 +46,5 @@ export function issueToken(userId, { env = process.env, now = Date.now(), users 
   if (problem) return { status: 503, error: `Sign-in is turned off: ${problem}` };
   const user = users.find((u) => u.id === userId);
   if (!user) return { status: 400, error: 'Unknown demo user.' };
-  const iat = Math.floor(now / 1000);
-  const claims = { sub: user.id, name: user.name, roles: user.roles, iss: ISSUER, aud: SESSION_AUDIENCE, iat, exp: iat + TOKEN_TTL_S };
-  return { token: signToken(claims, sessionKey(env.AUTH_TOKEN_SECRET)) };
+  return signSession({ sub: user.id, name: user.name, roles: user.roles }, { env, now });
 }

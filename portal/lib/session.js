@@ -1,5 +1,5 @@
 import { authProvider } from './auth-provider.js';
-import { ISSUER, SESSION_AUDIENCE, appKey, sessionKey, signToken, verifyToken } from './jwt.js';
+import { ISSUER, SESSION_AUDIENCE, appKey, secretProblem, sessionKey, signToken, verifyToken } from './jwt.js';
 import { isPortalPath } from './widgets.js';
 
 // The signed-in user's token lives in this cookie. Team apps never see it:
@@ -14,6 +14,19 @@ export function readSession(token, { env = process.env, now = Date.now() } = {})
   if (authProvider(env, () => {}) === 'none') return null;
   const user = verifyToken(token, sessionKey(env.AUTH_TOKEN_SECRET), { audience: SESSION_AUDIENCE, now });
   return user ? { user, token } : null;
+}
+
+export const SESSION_TTL_S = 60 * 60;
+
+// Signs a one-hour session token for { sub, name, roles }, whichever sign-in
+// found the user. Returns { token } or { status, error }. Refuses (fails
+// closed) when the secret is missing or too short.
+export function signSession(user, { env = process.env, now = Date.now() } = {}) {
+  const problem = secretProblem(env.AUTH_TOKEN_SECRET);
+  if (problem) return { status: 503, error: `Sign-in is turned off: ${problem}` };
+  const iat = Math.floor(now / 1000);
+  const claims = { sub: user.sub, name: user.name, roles: user.roles, iss: ISSUER, aud: SESSION_AUDIENCE, iat, exp: iat + SESSION_TTL_S };
+  return { token: signToken(claims, sessionKey(env.AUTH_TOKEN_SECRET)) };
 }
 
 export const APP_TOKEN_TTL_S = 5 * 60;
