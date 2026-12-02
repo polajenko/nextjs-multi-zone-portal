@@ -3,20 +3,22 @@
 # handles it too. The apps retry Mongo themselves.
 name: portal-demo
 
-# DEV ONLY: every secret, key and password in this file is a made-up value for
-# a laptop demo. Never use them anywhere real; use a secret store, and Entra ID
+# Secrets. Every secret, key and password comes from .env at the repo root,
+# which git ignores. Make it once per machine with `node scripts/setup-env.mjs`:
+# it writes fresh random values, so no two machines share them and none is ever
+# committed. Compose stops with "run node scripts/setup-env.mjs" if .env is
+# missing. For anything shared or deployed, use a secret store, and Entra ID
 # instead of the token keys.
 #
-# Token keys. Only the portal holds the master secret (AUTH_TOKEN_SECRET, 32+
-# characters). A team app that checks tokens gets only its own key, derived
-# from the master secret, so it can't sign a portal session or a token for
-# another app. After changing the master secret, regenerate each app key with:
-#   AUTH_TOKEN_SECRET=<secret> node scripts/derive-app-key.mjs billing
+# Token keys. Only the portal holds the master secret (AUTH_TOKEN_SECRET). A
+# team app that checks tokens gets only its own key, derived from the master
+# secret, so it can't sign a portal session or a token for another app.
 #
 # Database users. Mongo requires a password. The init script in mongo/init
 # creates one user per app with access to its own database only. It runs only
-# on an empty data volume, so after changing users or passwords run
-# `docker compose down -v` (this deletes the data; the apps seed it again).
+# on an empty data volume, so after changing users or passwords (or making a
+# new .env) run `docker compose down -v` (this deletes the data; the apps seed
+# it again).
 #
 # Networks. Each team app sits on its own private network shared only with the
 # portal (app-<name>), plus its own private network to Mongo (db-<name>). Team
@@ -27,7 +29,8 @@ name: portal-demo
 # Docker. Podman also blocks internal networks from other networks and the
 # internet (it does not keep plain networks apart on its own), but an app may
 # still reach a service on the host listening on all interfaces through the
-# network's gateway: untested, so check it before relying on it there. Only `edge` is a normal network, and only the portal is on it, for its
+# network's gateway: untested, so check it before relying on it there.
+# Only `edge` is a normal network, and only the portal is on it, for its
 # published port. The apps need no internet access.
 # Adding an app: give it its own app-<name> and db-<name> networks (both
 # internal), and add app-<name> to the portal and db-<name> to mongo.
@@ -40,14 +43,14 @@ services:
     image: docker.io/library/mongo:8.0
     restart: unless-stopped
     environment:
-      MONGO_INITDB_ROOT_USERNAME: root # DEV ONLY
-      MONGO_INITDB_ROOT_PASSWORD: REMOVED # DEV ONLY
-      # Read by mongo/init/create-app-users.js. Each must match the password in
-      # that service's MONGO_URL below.
-      PORTAL_DB_PASSWORD: REMOVED # DEV ONLY
-      BILLING_DB_PASSWORD: REMOVED # DEV ONLY
-      HR_DB_PASSWORD: REMOVED # DEV ONLY
-      SUPPORT_DB_PASSWORD: REMOVED # DEV ONLY
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?run node scripts/setup-env.mjs}
+      # Read by mongo/init/create-app-users.js; the same values go into each
+      # service's MONGO_URL below.
+      PORTAL_DB_PASSWORD: ${PORTAL_DB_PASSWORD:?run node scripts/setup-env.mjs}
+      BILLING_DB_PASSWORD: ${BILLING_DB_PASSWORD:?run node scripts/setup-env.mjs}
+      HR_DB_PASSWORD: ${HR_DB_PASSWORD:?run node scripts/setup-env.mjs}
+      SUPPORT_DB_PASSWORD: ${SUPPORT_DB_PASSWORD:?run node scripts/setup-env.mjs}
     volumes:
       - mongo-data:/data/db
       # Runs once on an empty volume: one user per app, own database only.
@@ -69,8 +72,8 @@ services:
       # Podman on SELinux hosts read it; Docker accepts it too.
       - ./portal/config:/app/config:ro,z
     environment:
-      AUTH_TOKEN_SECRET: REMOVED # DEV ONLY, master secret
-      MONGO_URL: mongodb://portal:REMOVED@mongo:27017/?authSource=portal # DEV ONLY
+      AUTH_TOKEN_SECRET: ${AUTH_TOKEN_SECRET:?run node scripts/setup-env.mjs} # master secret
+      MONGO_URL: mongodb://portal:${PORTAL_DB_PASSWORD:?run node scripts/setup-env.mjs}@mongo:27017/?authSource=portal
       MONGO_DB: portal # the portal's own database: app_access grants
     networks: [edge, db-portal, app-billing, app-hr, app-support]
     # No depends_on: the portal starts without any team app or Mongo. A missing
@@ -83,10 +86,10 @@ services:
     build: ./apps/billing
     restart: unless-stopped
     environment:
-      MONGO_URL: mongodb://billing:REMOVED@mongo:27017/?authSource=billing # DEV ONLY
+      MONGO_URL: mongodb://billing:${BILLING_DB_PASSWORD:?run node scripts/setup-env.mjs}@mongo:27017/?authSource=billing
       MONGO_DB: billing # each team has its own database in the shared Mongo
-      # DEV ONLY: this app's own token key (scripts/derive-app-key.mjs billing).
-      APP_TOKEN_KEY: REMOVED
+      # This app's own token key, derived from the master secret.
+      APP_TOKEN_KEY: ${BILLING_APP_TOKEN_KEY:?run node scripts/setup-env.mjs}
     networks: [app-billing, db-billing]
     depends_on:
       - mongo
@@ -95,10 +98,10 @@ services:
     build: ./apps/hr
     restart: unless-stopped
     environment:
-      MONGO_URL: mongodb://hr:REMOVED@mongo:27017/?authSource=hr # DEV ONLY
+      MONGO_URL: mongodb://hr:${HR_DB_PASSWORD:?run node scripts/setup-env.mjs}@mongo:27017/?authSource=hr
       MONGO_DB: hr # each team has its own database in the shared Mongo
-      # DEV ONLY: this app's own token key (scripts/derive-app-key.mjs hr).
-      APP_TOKEN_KEY: REMOVED
+      # This app's own token key, derived from the master secret.
+      APP_TOKEN_KEY: ${HR_APP_TOKEN_KEY:?run node scripts/setup-env.mjs}
     networks: [app-hr, db-hr]
     depends_on:
       - mongo
@@ -107,7 +110,7 @@ services:
     build: ./apps/support
     restart: unless-stopped
     environment:
-      MONGO_URL: mongodb://support:REMOVED@mongo:27017/?authSource=support # DEV ONLY
+      MONGO_URL: mongodb://support:${SUPPORT_DB_PASSWORD:?run node scripts/setup-env.mjs}@mongo:27017/?authSource=support
       MONGO_DB: support # each team has its own database in the shared Mongo
       # No token key: support has no app hook and relies on the portal's check.
     networks: [app-support, db-support]

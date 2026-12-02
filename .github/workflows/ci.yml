@@ -84,10 +84,12 @@ jobs:
           --test-coverage-include=scripts/check-boundaries.mjs
           --test-coverage-include=scripts/changed-apps.mjs
           --test-coverage-include=scripts/derive-app-key.mjs
+          --test-coverage-include=scripts/setup-env.mjs
           --test-coverage-include=mongo/init/create-app-users.js
           --test-coverage-lines=90 --test-coverage-branches=90 --test-coverage-functions=90
           scripts/check-boundaries.test.mjs scripts/changed-apps.test.mjs
-          scripts/derive-app-key.test.mjs mongo/create-app-users.test.mjs
+          scripts/derive-app-key.test.mjs scripts/setup-env.test.mjs
+          mongo/create-app-users.test.mjs
       - name: No app reaches into another app's folder
         run: node scripts/check-boundaries.mjs
 
@@ -99,8 +101,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Validate compose.yaml
-        run: docker compose config --quiet
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Validate compose.yaml (with throwaway secrets)
+        run: node scripts/setup-env.mjs && docker compose config --quiet
 
   ci-ok:
     name: CI ok

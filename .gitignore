@@ -3,3 +3,6 @@ node_modules/
 coverage/
 .DS_Store
 *.log
+
+# Secrets for this machine, made by scripts/setup-env.mjs
+.env

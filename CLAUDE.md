@@ -11,6 +11,7 @@ A Next.js 16 **Multi-Zones** monorepo: a host app (`portal/`) and independently 
 Run everything from the repo root unless noted.
 
 ```bash
+node scripts/setup-env.mjs              # once per machine: writes the git-ignored .env with random secrets compose.yaml needs
 docker compose up --build -d            # whole stack; portal on http://localhost:3000 (also works with podman compose)
 docker compose up --build -d billing    # rebuild/redeploy one app only
 docker compose logs portal              # registry and access-check problems are logged here
@@ -24,7 +25,7 @@ cd <app> && npm run build               # Next.js production build (standalone o
 
 node scripts/check-boundaries.mjs       # fails if any app reaches a file outside its own folder
 git diff --name-only main | node scripts/changed-apps.mjs   # which app folders CI would build
-node --test scripts/check-boundaries.test.mjs scripts/changed-apps.test.mjs
+node --test scripts/*.test.mjs mongo/*.test.mjs
 ```
 
 `<app>` is `portal`, `apps/billing`, `apps/hr` or `apps/support`. There is no linter configured.
@@ -50,7 +51,7 @@ node --test scripts/check-boundaries.test.mjs scripts/changed-apps.test.mjs
 
 - `portal/lib/dev-idp.js` plus the `/sign-in` page are a **development stand-in**: pick a user from `config/demo-users.json`, get an HS256 JWT (`lib/jwt.js`, signed with the session key derived from `AUTH_TOKEN_SECRET`, min 32 chars) in the HttpOnly `portal_session` cookie. Swapping in Entra should touch only these.
 - `portal/access/policy.js` is **the portal access hook** (`allowedApps(user, apps, { db })`), the place for custom rules including database lookups. `lib/access.js` runs it, caches answers about 60 s and **fails closed** (errors mean no access and a 503, never an open door). The same answer drives routing, `/api/nav` and the home tiles.
-- Only the portal holds the master secret `AUTH_TOKEN_SECRET`. Session tokens and each app's tokens are signed with keys derived from it (`lib/jwt.js`: `sessionKey`, `appKey`); an app that checks tokens gets only its own key as `APP_TOKEN_KEY` (`node scripts/derive-app-key.mjs <id>`).
+- Only the portal holds the master secret `AUTH_TOKEN_SECRET`. Session tokens and each app's tokens are signed with keys derived from it (`lib/jwt.js`: `sessionKey`, `appKey`); an app that checks tokens gets only its own key as `APP_TOKEN_KEY` (`node scripts/derive-app-key.mjs <id>`). All secrets live in the git-ignored `.env` made by `scripts/setup-env.mjs`; never put a secret in `compose.yaml`.
 - Mongo requires auth: one user per app with readWrite on its own database only, created by `mongo/init/create-app-users.js` on an empty volume (`docker compose down -v` to re-run it).
 - Apps never see the session token (its `aud` is `portal-session`, accepted only by the portal). For each forwarded request and widget fetch the portal strips `portal_session` and signs a separate 5-minute token whose `aud` is that app's id, sent as `Authorization: Bearer`. An app checking tokens accepts only its own id.
 - Team apps publish no ports and sit on `internal: true` networks (one per app, shared only with the portal, plus one per app to Mongo), so they cannot reach each other, this machine or the internet. Only the portal is on the normal `edge` network. `compose.debug.yaml` publishes them on 127.0.0.1 for debugging only and weakens that isolation while in use.

@@ -25,9 +25,16 @@ Five containers:
 ## Run it
 
 ```bash
+node scripts/setup-env.mjs        # once per machine: writes .env with new random secrets
 docker compose up --build -d      # or: podman compose up --build -d
 open http://localhost:3000
 ```
+
+All secrets (the sign-in token secret, the app token keys, the Mongo
+passwords) live in `.env`, which git ignores. `scripts/setup-env.mjs` makes
+fresh random ones for each machine, so none is ever committed and no two
+machines share them. It never overwrites an existing `.env`. Without `.env`,
+`docker compose` stops and says to run it.
 
 Stop with `docker compose down`. Add `-v` to also delete the Mongo data. Each
 app writes its sample data the first time it reads its collection.
@@ -35,7 +42,8 @@ app writes its sample data the first time it reads its collection.
 Mongo requires a password, and each app has its own database user that can
 read and write only its own database (created by `mongo/init/create-app-users.js`).
 That script runs only when the data volume is empty. **If you ran an older
-version of this demo, or change a database password, start again with
+version of this demo, change a database password, or make a new `.env`,
+start again with
 `docker compose down -v` and then `up`**; the sample data comes back by itself.
 
 ## Architecture
@@ -363,9 +371,9 @@ each app's tokens use a key made for that app, HMAC-SHA256(master,
 "app-token:" + app id). An app that checks tokens is given only its own key
 (`APP_TOKEN_KEY`): it can check tokens meant for it, but it can't sign a
 portal session or a token another app would accept. Support has no hook and
-gets no key. Print an app's key with
-`AUTH_TOKEN_SECRET=<secret> node scripts/derive-app-key.mjs <app id>`; the
-dev-only values in `compose.yaml` came from that.
+gets no key. `scripts/setup-env.mjs` writes each app's key into `.env` next to the master
+secret. To print one by hand, run
+`AUTH_TOKEN_SECRET=<secret> node scripts/derive-app-key.mjs <app id>`.
 
 Every token check (the portal's and each app's copy) refuses: a wrong
 signature (compared in constant time), any algorithm but HS256 (including
