@@ -55,6 +55,8 @@ export function accessFor(
   apps,
   { policy = allowedApps, db = getDb, log = console.error, now = Date.now(), timeoutMs = TIME_LIMIT_MS } = {},
 ) {
+  // No apps (the empty shell): nothing to decide, so no hook and no database.
+  if (apps.length === 0) return Promise.resolve({ ok: true, apps: [] });
   const key = cacheKey(user, apps);
   const hit = cache.get(key);
   if (hit && hit.expires > now) return hit.promise;

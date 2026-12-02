@@ -1,4 +1,3 @@
-import path from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { getDb, grantsFile, resetDbForTests, seedGrants } from './db.js';
 
@@ -69,9 +68,22 @@ test('getDb builds a real MongoClient when none is injected', async () => {
   await expect(getDb({ url: 'mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=200' })).rejects.toThrow();
 });
 
-test('the grants file is config/demo-grants.json unless DEMO_GRANTS_FILE says otherwise', () => {
-  expect(grantsFile({})).toBe(path.join(process.cwd(), 'config', 'demo-grants.json'));
+test('there is no grants file unless DEMO_GRANTS_FILE names one', () => {
+  expect(grantsFile({})).toBeNull();
+  expect(grantsFile({ DEMO_GRANTS_FILE: '' })).toBeNull();
   expect(grantsFile({ DEMO_GRANTS_FILE: '/g.json' })).toBe('/g.json');
+});
+
+test('seedGrants writes nothing and reads no file when there is no grants file (the shell)', async () => {
+  const { db, calls } = fakeDb();
+  const readFileSync = vi.fn();
+  expect(await seedGrants(db, { file: null, fsImpl: { readFileSync } })).toBe(0);
+  expect(readFileSync).not.toHaveBeenCalled();
+  expect(calls.index).toEqual([]);
+  vi.stubEnv('DEMO_GRANTS_FILE', '');
+  expect(await seedGrants(db, { fsImpl: { readFileSync } })).toBe(0);
+  expect(readFileSync).not.toHaveBeenCalled();
+  vi.unstubAllEnvs();
 });
 
 function fakeDb({ bulkError } = {}) {
@@ -99,7 +111,7 @@ test('seedGrants writes each grant only if that user and app have none yet', asy
     { userId: 'x' },
     null,
   ];
-  expect(await seedGrants(db, { fsImpl: fsWith(JSON.stringify(grants)) })).toBe(3);
+  expect(await seedGrants(db, { file: '/g.json', fsImpl: fsWith(JSON.stringify(grants)) })).toBe(3);
   expect(calls.name).toBe('app_access');
   expect(calls.index).toEqual([[{ userId: 1, appId: 1 }, { unique: true }]]);
   expect(calls.ops[0]).toEqual({
@@ -113,22 +125,13 @@ test('seedGrants writes each grant only if that user and app have none yet', asy
 test('seedGrants writes nothing for a missing, empty, bad or useless file', async () => {
   for (const fsImpl of [fsWith('{'), fsWith('[]'), fsWith('{}'), fsWith('[{"userId":1}]'), { readFileSync: () => { throw new Error('ENOENT'); } }]) {
     const { db, calls } = fakeDb();
-    expect(await seedGrants(db, { fsImpl })).toBe(0);
+    expect(await seedGrants(db, { file: '/g.json', fsImpl })).toBe(0);
     expect(calls.ops).toBeNull();
   }
 });
 
 test('seedGrants treats a duplicate-key race as already seeded, and passes other errors on', async () => {
   const one = JSON.stringify([{ userId: 'a', appId: 'b', active: true }]);
-  expect(await seedGrants(fakeDb({ bulkError: Object.assign(new Error('dup'), { code: 11000 }) }).db, { fsImpl: fsWith(one) })).toBe(0);
-  await expect(seedGrants(fakeDb({ bulkError: new Error('down') }).db, { fsImpl: fsWith(one) })).rejects.toThrow('down');
-});
-
-test('the real demo grants file grants dave support and has an expired and an inactive grant', async () => {
-  const { db, calls } = fakeDb();
-  await seedGrants(db);
-  const docs = calls.ops.map((op) => op.updateOne.update.$setOnInsert);
-  expect(docs.find((d) => d.userId === 'dave')).toMatchObject({ appId: 'support', active: true });
-  expect(docs.some((d) => d.expiresAt < new Date())).toBe(true);
-  expect(docs.some((d) => d.active === false)).toBe(true);
+  expect(await seedGrants(fakeDb({ bulkError: Object.assign(new Error('dup'), { code: 11000 }) }).db, { file: '/g.json', fsImpl: fsWith(one) })).toBe(0);
+  await expect(seedGrants(fakeDb({ bulkError: new Error('down') }).db, { file: '/g.json', fsImpl: fsWith(one) })).rejects.toThrow('down');
 });

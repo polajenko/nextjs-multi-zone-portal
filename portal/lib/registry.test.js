@@ -38,10 +38,10 @@ test('registryFile defaults to config/apps.json under the working directory', ()
   assert.equal(registryFile({ APPS_FILE: '/etc/portal/apps.json' }), '/etc/portal/apps.json');
 });
 
-test('the apps.json shipped with the portal is valid', () => {
+test('the apps.json shipped with the portal is the empty shell: valid, and no apps', () => {
   const shipped = JSON.parse(fs.readFileSync(new URL('../config/apps.json', import.meta.url), 'utf8'));
   assert.deepEqual(validateApps(shipped), []);
-  assert.equal(shipped.length, 3);
+  assert.deepEqual(shipped, []);
 });
 
 test('validateApps accepts a good registry and an empty one', () => {

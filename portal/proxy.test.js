@@ -13,6 +13,7 @@ const { accessFor } = await import('./lib/access.js');
 const { proxy, config, rewriteCacheControl } = await import('./proxy.js');
 const { GET: navGET } = await import('./app/api/nav/route.js');
 const { GET: barGET } = await import('./app/portal-bar.js/route.js');
+const healthRoute = await import('./app/api/health/route.js');
 
 const SECRET = 'a-test-secret-that-is-at-least-32-chars';
 const billing = { id: 'billing', name: 'Billing', path: '/billing', origin: 'http://billing:3000', roles: ['billing'] };
@@ -149,6 +150,33 @@ test('access check down: 503 "try again", never forwarded', async () => {
 test('an app removed from the registry stops being routed on the next request', async () => {
   loadApps.mockReturnValue([]);
   expect((await proxy(req('/billing', signedIn(BOB, page)))).headers.get('x-middleware-next')).toBe('1');
+});
+
+test('the empty shell (no apps): every path, signed in or not, is left to the portal with no access check', async () => {
+  loadApps.mockReturnValue([]);
+  for (const path of ['/', '/billing', '/billing/api/invoices', '/api/health', '/sign-in']) {
+    for (const headers of [page, signedIn(BOB, page), json]) {
+      expect((await proxy(req(path, headers))).headers.get('x-middleware-next')).toBe('1');
+    }
+  }
+  expect(accessFor).not.toHaveBeenCalled();
+  expect(forwardPage).not.toHaveBeenCalled();
+});
+
+test('GET /api/nav in the empty shell gives Home only', async () => {
+  loadApps.mockReturnValue([]);
+  const res = await navGET(req('/api/nav'));
+  expect((await res.json()).links).toEqual([{ name: 'Home', href: '/' }]);
+});
+
+test('GET /api/health answers ok, uncached, without reading the session, registry or database', async () => {
+  const res = healthRoute.GET();
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ ok: true });
+  expect(res.headers.get('cache-control')).toBe('no-store');
+  expect(healthRoute.dynamic).toBe('force-dynamic');
+  expect(loadApps).not.toHaveBeenCalled();
+  expect(accessFor).not.toHaveBeenCalled();
 });
 
 test('the matcher (checked by Next itself) skips the portal\'s own files, menu script and nav API', () => {

@@ -1,3 +1,4 @@
+import { authProvider } from '../../../lib/auth-provider.js';
 import { TOKEN_TTL_S, issueToken } from '../../../lib/dev-idp.js';
 import { htmlHeaders, portalPage } from '../../../lib/forward.js';
 import { crossSite, isHttps, safeNext, sessionCookie } from '../../../lib/session.js';
@@ -9,7 +10,9 @@ const html = (status, title, text) =>
 
 // POST /api/sign-in (form fields: user, next). Development stand-in: signs a
 // token for the chosen demo user, sets the session cookie and goes to `next`.
+// Refused unless AUTH_PROVIDER=dev, before anything else is read.
 export async function POST(request) {
+  if (authProvider() !== 'dev') return html(403, 'Sign-in refused', 'Sign-in is not set up on this portal yet.');
   if (crossSite(request)) return html(403, 'Sign-in refused', 'Sign in from the portal sign-in page.');
   let form;
   try {

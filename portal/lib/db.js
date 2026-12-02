@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import { MongoClient } from 'mongodb';
 
 // The portal's own database in the shared Mongo server (MONGO_DB, "portal").
@@ -7,8 +6,10 @@ import { MongoClient } from 'mongodb';
 let clientPromise = null;
 let seeded = null;
 
+// Demo grants are written only when DEMO_GRANTS_FILE names a file (the demo
+// add-on sets it). The shell never sets it, so it never writes any.
 export function grantsFile(env = process.env) {
-  return env.DEMO_GRANTS_FILE ?? path.join(process.cwd(), 'config', 'demo-grants.json');
+  return env.DEMO_GRANTS_FILE || null;
 }
 
 // One shared connection per server process. A failed connect is forgotten so
@@ -47,10 +48,11 @@ export function resetDbForTests() {
   seeded = null;
 }
 
-// Writes the demo grants from config/demo-grants.json if they are not there yet.
+// Writes the demo grants from DEMO_GRANTS_FILE if they are not there yet.
 // Safe to run any number of times: a grant that exists (same user and app) is
 // left as it is, so changes made in the database are kept.
 export async function seedGrants(db, { file = grantsFile(), fsImpl = fs } = {}) {
+  if (!file) return 0; // the shell: no demo grants
   let grants;
   try {
     grants = JSON.parse(fsImpl.readFileSync(/*turbopackIgnore: true*/ file, 'utf8'));

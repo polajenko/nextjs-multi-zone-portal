@@ -17,6 +17,16 @@ export async function WidgetTile({ app, user }) {
 }
 
 export default async function Home() {
+  const apps = loadApps();
+  // The empty shell: no apps to sign in for, so no sign-in prompt and no access check.
+  if (apps.length === 0) {
+    return (
+      <>
+        <h1 className="display mb-4 text-4xl text-heading">Home</h1>
+        <p>No apps are set up in this portal yet.</p>
+      </>
+    );
+  }
   const session = readSession((await cookies()).get(SESSION_COOKIE)?.value);
   if (!session) {
     return (
@@ -28,7 +38,7 @@ export default async function Home() {
       </>
     );
   }
-  const access = await accessFor(session.user, loadApps());
+  const access = await accessFor(session.user, apps);
   if (!access.ok) {
     return (
       <>

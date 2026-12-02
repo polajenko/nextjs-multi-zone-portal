@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { TOKEN_TTL_S, demoUsersFile, issueToken, listDemoUsers } from './dev-idp.js';
@@ -11,13 +13,18 @@ const users = [
 ];
 const fsWith = (text) => ({ readFileSync: () => text });
 
-test('the demo users file is config/demo-users.json unless DEMO_USERS_FILE says otherwise', () => {
-  expect(demoUsersFile({})).toBe(path.join(process.cwd(), 'config', 'demo-users.json'));
+test('there is no demo users file unless DEMO_USERS_FILE names one', () => {
+  expect(demoUsersFile({})).toBeNull();
+  expect(demoUsersFile({ DEMO_USERS_FILE: '' })).toBeNull();
   expect(demoUsersFile({ DEMO_USERS_FILE: '/x.json' })).toBe('/x.json');
 });
 
-test('the real demo users file lists alice, bob, carol and dave', () => {
-  expect(listDemoUsers().map((u) => u.id)).toEqual(['alice', 'bob', 'carol', 'dave']);
+test('without DEMO_USERS_FILE there are no demo users, and no file is read', () => {
+  const log = vi.fn();
+  const readFileSync = vi.fn();
+  expect(listDemoUsers({ file: null, fsImpl: { readFileSync }, log })).toEqual([]);
+  expect(readFileSync).not.toHaveBeenCalled();
+  expect(log).toHaveBeenCalledWith('Demo users: DEMO_USERS_FILE is not set, so there are none.');
 });
 
 test('listDemoUsers reads valid users', () => {
@@ -69,8 +76,11 @@ test('issueToken refuses to sign at all when the secret is missing or short (fai
   }
 });
 
-test('issueToken uses the real users file, clock and environment by default', () => {
+test('issueToken uses the DEMO_USERS_FILE users, clock and environment by default', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'demo-users-')), 'demo-users.json');
+  fs.writeFileSync(file, JSON.stringify([{ id: 'bob', name: 'Bob', roles: ['billing'] }]));
   vi.stubEnv('AUTH_TOKEN_SECRET', SECRET);
+  vi.stubEnv('DEMO_USERS_FILE', file);
   try {
     expect(verifyToken(issueToken('bob').token, sessionKey(SECRET), { audience: 'portal-session' })?.roles).toEqual(['billing']);
   } finally {

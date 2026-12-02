@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { POST as signIn } from './api/sign-in/route.js';
@@ -8,7 +11,20 @@ import { sessionKey, verifyToken } from '../lib/jwt.js';
 import { CARRY_HASH_SCRIPT, carryHash } from '../lib/sign-in-script.js';
 
 const SECRET = 'a-test-secret-that-is-at-least-32-chars';
-beforeEach(() => vi.stubEnv('AUTH_TOKEN_SECRET', SECRET));
+// The demo users, as the demo add-on's DEMO_USERS_FILE lists them.
+const USERS_FILE = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'demo-users-')), 'demo-users.json');
+fs.writeFileSync(USERS_FILE, JSON.stringify([
+  { id: 'alice', name: 'Alice', roles: ['admin'] },
+  { id: 'bob', name: 'Bob', roles: ['billing'] },
+  { id: 'carol', name: 'Carol', roles: ['hr'] },
+  { id: 'dave', name: 'Dave', roles: [] },
+]));
+// Most tests use the dev stand-in; the "none" tests below turn it off.
+beforeEach(() => {
+  vi.stubEnv('AUTH_TOKEN_SECRET', SECRET);
+  vi.stubEnv('AUTH_PROVIDER', 'dev');
+  vi.stubEnv('DEMO_USERS_FILE', USERS_FILE);
+});
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
@@ -170,4 +186,30 @@ test('a crafted fragment still cannot lead away: the server checks the whole nex
   // e.g. /sign-in?next=/#\evil.com would give next "/#\evil.com" after carryHash.
   const res = await signIn(post({ user: 'bob', next: '/#\\evil.com' }));
   expect(res.headers.get('location')).toBe('/');
+});
+
+test('with no sign-in provider (the shell), the page says sign-in is not set up and lists nobody', async () => {
+  for (const value of ['', 'none', 'ldap']) {
+    cleanup();
+    vi.stubEnv('AUTH_PROVIDER', value);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(await SignIn({ searchParams: Promise.resolve({ next: '/billing' }) }));
+    errors.mockRestore();
+    expect(screen.getByText('Sign-in is not set up on this portal yet.')).toBeTruthy();
+    expect(screen.queryByText(/Development stand-in/)).toBeNull();
+    expect(screen.queryAllByRole('button')).toEqual([]);
+    expect(document.querySelector('form')).toBeNull();
+  }
+});
+
+test('with no sign-in provider, POST /api/sign-in refuses a valid demo user from the portal itself', async () => {
+  for (const value of ['', 'none', 'ldap']) {
+    vi.stubEnv('AUTH_PROVIDER', value);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await signIn(post({ user: 'alice', next: '/' }));
+    errors.mockRestore();
+    expect(res.status).toBe(403);
+    expect(res.headers.has('set-cookie')).toBe(false);
+    expect(await res.text()).toContain('Sign-in is not set up on this portal yet.');
+  }
 });

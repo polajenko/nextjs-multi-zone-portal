@@ -1,16 +1,18 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import { ISSUER, SESSION_AUDIENCE, secretProblem, sessionKey, signToken } from './jwt.js';
 
-// DEVELOPMENT STAND-IN for a real identity provider (Microsoft Entra ID later).
-// It lists made-up users from config/demo-users.json and signs a token for the
-// one you pick, with no password. Everything specific to the stand-in lives in
-// this file and the /sign-in page; the rest of the portal only sees a verified
-// token. See "Swapping in Entra ID" in README.md.
+// DEVELOPMENT STAND-IN for a real identity provider (LDAP or Entra ID later).
+// Used only when AUTH_PROVIDER=dev (lib/auth-provider.js). It lists made-up
+// users from the file named by DEMO_USERS_FILE (the demo add-on sets it to
+// demo/portal-config/demo-users.json) and signs a token for the one you pick,
+// with no password. Everything specific to the stand-in lives in this file and
+// the /sign-in page; the rest of the portal only sees a verified token. See
+// "Swapping in Entra ID" in README.md.
 export const TOKEN_TTL_S = 60 * 60;
 
+// No default: without DEMO_USERS_FILE there are no demo users.
 export function demoUsersFile(env = process.env) {
-  return env.DEMO_USERS_FILE ?? path.join(process.cwd(), 'config', 'demo-users.json');
+  return env.DEMO_USERS_FILE || null;
 }
 
 const isUser = (u) =>
@@ -20,6 +22,10 @@ const isUser = (u) =>
 
 // The demo users, or an empty list (logged) when the file is missing or wrong.
 export function listDemoUsers({ file = demoUsersFile(), fsImpl = fs, log = console.error } = {}) {
+  if (!file) {
+    log('Demo users: DEMO_USERS_FILE is not set, so there are none.');
+    return [];
+  }
   try {
     const users = JSON.parse(fsImpl.readFileSync(/*turbopackIgnore: true*/ file, 'utf8'));
     if (Array.isArray(users) && users.every(isUser) && new Set(users.map((u) => u.id)).size === users.length) {

@@ -178,3 +178,16 @@ test('the error page explains the problem and can try again', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
   expect(reset).toHaveBeenCalledTimes(1);
 });
+
+test('Home with no apps (the empty shell) says so, signed in or not, and asks nobody', async () => {
+  loadApps.mockReturnValue([]);
+  for (const value of [undefined, TOKEN]) {
+    cleanup();
+    withCookie(value);
+    render(await Home());
+    expect(screen.getByText('No apps are set up in this portal yet.')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull();
+  }
+  expect(accessFor).not.toHaveBeenCalled();
+  expect(fetchWidget).not.toHaveBeenCalled();
+});

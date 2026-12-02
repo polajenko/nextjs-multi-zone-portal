@@ -131,3 +131,11 @@ test('a database that never connects also fails closed at the time limit', async
   const stuckDb = () => new Promise(() => {});
   expect(await accessFor(bob, apps, { policy: async (u, list) => list, db: stuckDb, log, timeoutMs: 30 })).toEqual({ ok: false });
 });
+
+test('no apps (the empty shell) means no apps, without asking the hook or the database', async () => {
+  const policy = vi.fn();
+  const noDb = vi.fn();
+  expect(await accessFor(bob, [], { policy, db: noDb, log })).toEqual({ ok: true, apps: [] });
+  expect(policy).not.toHaveBeenCalled();
+  expect(noDb).not.toHaveBeenCalled();
+});

@@ -7,3 +7,4 @@ vitest.config.mjs
 **/*.test.js
 **/*.test.jsx
 next.config.test.js
+config/demo-*.json
