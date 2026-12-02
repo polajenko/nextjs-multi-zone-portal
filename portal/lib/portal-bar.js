@@ -90,7 +90,8 @@ export function mountPortalBar({ document, fetch, pathname, search = '', hash = 
   // further, through the standard CSS color-scheme on its <html>: an app that
   // follows light and dark (`color-scheme: light dark`) then follows the
   // chosen mode, and "system" hands it back to the device setting. The app's
-  // own colours and the rest of its page stay its own.
+  // own colours and the rest of its page stay its own. An app that picks colours
+  // with @media (prefers-color-scheme) still follows the device, not this.
   const applyLook = () => {
     for (const { shadow } of [header, footer]) {
       const frame = shadow.querySelector('.frame');

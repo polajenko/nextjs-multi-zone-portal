@@ -71,9 +71,13 @@ test('run from the command line it leaves an existing .env alone', () => {
     writeFileSync(repoEnv, '# placeholder for the test\n', { mode: 0o600 });
     created = true;
   }
-  const before = readFileSync(repoEnv, 'utf8');
-  const printed = execFileSync(process.execPath, [fileURLToPath(new URL('./setup-env.mjs', import.meta.url))], { encoding: 'utf8' });
-  assert.match(printed, /already exists/);
-  assert.equal(readFileSync(repoEnv, 'utf8'), before);
-  if (created) rmSync(repoEnv);
+  try {
+    const before = readFileSync(repoEnv, 'utf8');
+    const printed = execFileSync(process.execPath, [fileURLToPath(new URL('./setup-env.mjs', import.meta.url))], { encoding: 'utf8' });
+    assert.match(printed, /already exists/);
+    assert.equal(readFileSync(repoEnv, 'utf8'), before);
+  } finally {
+    // Only a placeholder this test made is removed, even when it fails.
+    if (created) rmSync(repoEnv);
+  }
 });
