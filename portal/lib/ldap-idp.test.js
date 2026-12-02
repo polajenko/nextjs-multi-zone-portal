@@ -2,7 +2,7 @@ import { InvalidCredentialsError } from 'ldapts';
 import { expect, test, vi } from 'vitest';
 import {
   UNAVAILABLE, WRONG, connectClient, escapeFilter, fillFilter, ldapConfig, ldapSignIn, normalizeDn,
-  parseRoleMap, passwordOk, rolesFor, usernameOk, values,
+  parseRoleMap, passwordOk, rolesFor, usernameOk, values, withoutUsername,
 } from './ldap-idp.js';
 
 const ROLE_MAP = JSON.stringify({
@@ -64,7 +64,8 @@ test('fillFilter fills every placeholder, and "$&" in a value stays literal', ()
 test('usernameOk refuses empty, too long, control characters and non-strings', () => {
   expect(usernameOk('alice')).toBe(true);
   expect(usernameOk('a'.repeat(128))).toBe(true);
-  for (const bad of ['', 'a'.repeat(129), 'ali\nce', 'a\u0000', 'a\u007f', 'a\tb', undefined, null, 3, {}]) expect(usernameOk(bad)).toBe(false);
+  for (const bad of ['', 'a'.repeat(129), 'ali\nce', 'a\u0000', 'a\u007f', 'a\tb', 'a\u0085', 'a\u009f', 'a\u2028', 'a\u2029', undefined, null, 3, {}]) expect(usernameOk(bad)).toBe(false);
+  expect(usernameOk('zoë.o\'neil@corp')).toBe(true);
 });
 
 test('passwordOk refuses an empty or blank password, a huge one, and non-strings', () => {
@@ -156,6 +157,27 @@ test('connectClient gives ldaps:// its TLS options with time limits, and holds t
   const startTls = connectClient(ldapConfig({ ...ENV, LDAP_URL: 'ldap://ldap', LDAP_START_TLS: 'true' }).config);
   expect(startTls.clientOptions.tlsOptions).toBeUndefined();
   expect(startTls.secure).toBe(false);
+});
+
+test('with StartTLS the client may open one plain connection only, so a silent reconnect cannot skip TLS', () => {
+  const connect = vi.fn(() => 'socket');
+  const client = connectClient(ldapConfig({ ...ENV, LDAP_URL: 'ldap://ldap:389', LDAP_START_TLS: 'true' }).config, { connect });
+  const open = client.clientOptions.createConnection;
+  expect(open(389, 'ldap')).toBe('socket');
+  expect(() => open(389, 'ldap')).toThrow('refused to reconnect without StartTLS');
+  expect(connect).toHaveBeenCalledTimes(1);
+  expect(connectClient(ldapConfig(ENV).config).clientOptions.createConnection).toBeUndefined();
+  // By default it opens a real TCP connection (closed again here).
+  const real = connectClient(ldapConfig({ ...ENV, LDAP_URL: 'ldap://127.0.0.1:1', LDAP_START_TLS: 'true' }).config);
+  const socket = real.clientOptions.createConnection(1, '127.0.0.1');
+  socket.on('error', () => {});
+  socket.destroy();
+});
+
+test('withoutUsername takes the username out of a message in any case and in its escaped form', () => {
+  expect(withoutUsername('no Alice, ALICE or alice here', 'alice')).toBe('no <username>, <username> or <username> here');
+  expect(withoutUsername('filter (uid=a\\2ab) for a*b', 'a*b')).toBe('filter (uid=<username>) for <username>');
+  expect(withoutUsername('timed out', 'bob')).toBe('timed out');
 });
 
 test('values reads an attribute in any case, as a list of non-empty strings', () => {

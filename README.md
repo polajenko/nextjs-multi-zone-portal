@@ -599,6 +599,7 @@ URL.
 | `LDAP_GROUP_FILTER` | no | The group search, with `{dn}` for the user's DN. Default `(member={dn})`. |
 | `LDAP_ROLE_MAP` | yes | JSON from group DN to portal roles (below) |
 | `LDAP_ALLOW_INSECURE` | no | `true` allows plain `ldap://`. Test only. |
+| `LDAP_ADDRESS_LIMIT` | no | `false` turns off the per-address attempt limit (below), for setups where everyone reaches the portal from one address |
 
 A missing or wrong setting turns sign-in off with a plain message on the
 sign-in page naming the setting (never its value), like a missing
@@ -668,8 +669,14 @@ successful sign-in doesn't count. Two limits to know:
 - **The client address is the last entry of `X-Forwarded-For`**, which the
   proxy or ingress in front of the portal adds. With nothing in front, a
   client can send that header itself and dodge the per-address limit; the
-  per-username limit still holds. On a plain compose setup every visitor may
-  share one address (the container network's gateway).
+  per-username limit still holds.
+- **If everyone shares one address, set `LDAP_ADDRESS_LIMIT=false`.** On a
+  plain compose setup every visitor may reach the portal from the container
+  network's gateway, and behind some load balancers the last hop is the same
+  for everyone. Then 30 failures by anyone would stop sign-in for everyone
+  for 15 minutes.
+- **Anyone can lock out one named user** by getting their password wrong 5
+  times. The lock lasts 15 minutes and ends by itself.
 
 **Timing.** An unknown username is answered a little faster than a wrong
 password (one fewer directory step), so someone timing many requests could

@@ -20,6 +20,16 @@ test('a successful attempt gives its slot back, so only failures count', () => {
   expect([limiter.take('a', 0), limiter.take('a', 0), limiter.take('a', 0)]).toEqual([true, true, false]);
 });
 
+test('when full, keys whose window has ended go first, so a locked key is kept', () => {
+  const limiter = createLimiter({ max: 1, windowMs: 100, maxKeys: 2 });
+  limiter.take('old', 0);
+  limiter.take('locked', 50);
+  expect(limiter.take('locked', 60)).toBe(false);
+  limiter.take('new', 120); // "old" has ended, so it is the one dropped
+  expect(limiter.size()).toBe(2);
+  expect(limiter.take('locked', 130)).toBe(false);
+});
+
 test('memory stays bounded: when full, the oldest key is dropped', () => {
   const limiter = createLimiter({ max: 1, maxKeys: 2 });
   limiter.take('a', 0);
@@ -34,8 +44,14 @@ test('the client address is the last X-Forwarded-For entry, the one the nearest 
   const at = (xff) => clientAddress(new Request('http://x/', { headers: xff === undefined ? {} : { 'x-forwarded-for': xff } }));
   expect(at('203.0.113.9')).toBe('203.0.113.9');
   expect(at('1.2.3.4, 10.0.0.7')).toBe('10.0.0.7');
-  expect(at('1.2.3.4,')).toBe('unknown');
-  expect(at(undefined)).toBe('unknown');
+  expect(at('1.2.3.4,')).toBeNull();
+  expect(at(undefined)).toBeNull();
+});
+
+test('LDAP_ADDRESS_LIMIT=false turns the per-address limit off (no address)', () => {
+  const request = new Request('http://x/', { headers: { 'x-forwarded-for': '203.0.113.9' } });
+  expect(clientAddress(request, { LDAP_ADDRESS_LIMIT: ' FALSE ' })).toBeNull();
+  for (const LDAP_ADDRESS_LIMIT of [undefined, '', 'true', 'no']) expect(clientAddress(request, { LDAP_ADDRESS_LIMIT })).toBe('203.0.113.9');
 });
 
 test('the sign-in limits are 5 per username and 30 per address in 15 minutes', () => {

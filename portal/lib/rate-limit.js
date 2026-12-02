@@ -19,7 +19,11 @@ export function createLimiter({ max, windowMs = WINDOW_MS, maxKeys = MAX_KEYS })
         entry = undefined;
       }
       if (!entry) {
-        // Full: drop the oldest key, so memory stays bounded.
+        // Full: drop the keys whose window has ended, and if that is not
+        // enough the oldest key, so memory stays bounded.
+        if (hits.size >= maxKeys) {
+          for (const [k, e] of hits) if (e.resetAt <= now) hits.delete(k);
+        }
         if (hits.size >= maxKeys) hits.delete(hits.keys().next().value);
         entry = { count: 0, resetAt: now + windowMs };
         hits.set(key, entry);
@@ -41,10 +45,14 @@ export function createLimiter({ max, windowMs = WINDOW_MS, maxKeys = MAX_KEYS })
 // entry. The proxy in front of the portal (an ingress) appends the address it
 // saw there; with nothing in front, Next.js fills in the connection's address,
 // but keeps a header the client sent itself. So the per-address limit only
-// holds behind a proxy; the per-username limit holds either way.
-export function clientAddress(request) {
+// holds behind a proxy; the per-username limit holds either way. Null when
+// there is no address, or when LDAP_ADDRESS_LIMIT=false turns the limit off
+// (for setups where every user reaches the portal from one shared address,
+// where one person's failures would lock everyone out).
+export function clientAddress(request, env = process.env) {
+  if ((env.LDAP_ADDRESS_LIMIT ?? '').trim().toLowerCase() === 'false') return null;
   const last = (request.headers.get('x-forwarded-for') ?? '').split(',').pop().trim();
-  return last || 'unknown';
+  return last || null;
 }
 
 // The LDAP sign-in limits (app/api/sign-in/route.js), per username and per

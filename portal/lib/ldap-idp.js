@@ -20,7 +20,7 @@ export const DEADLINE_MS = 10000; // for the whole sign-in, including the StartT
 export const MAX_USERNAME = 128;
 export const MAX_PASSWORD = 1024;
 
-const CONTROL = /[\u0000-\u001f\u007f]/;
+const CONTROL = /[\p{Cc}\u2028\u2029]/u; // C0 and C1 controls, DEL, line and paragraph separators
 
 // Escapes a value for an LDAP search filter (RFC 4515), so a username like
 // "*)(uid=*" is searched for literally and can't change the filter.
@@ -163,13 +163,33 @@ export function ldapConfig(env = process.env, { readFile = fs.readFileSync } = {
 
 // The real client. ldaps:// gets the TLS options when connecting; ldap:// with
 // StartTLS gets them in startTLS (given here, ldapts would connect with TLS).
-export function connectClient(config) {
+// With StartTLS the client may open one connection only: ldapts reconnects by
+// itself when it thinks a connection dropped, and that new connection would
+// not be encrypted, so a second one is refused.
+export function connectClient(config, { connect = net.connect } = {}) {
+  let opened = false;
+  const once = (port, host) => {
+    if (opened) throw new Error('refused to reconnect without StartTLS');
+    opened = true;
+    return connect(port, host);
+  };
   return new Client({
     url: config.url,
     connectTimeout: TIMEOUT_MS,
     timeout: TIMEOUT_MS,
     ...(config.secure && { tlsOptions: config.tls }),
+    ...(config.startTls && { createConnection: once }),
   });
+}
+
+// An error message with the username taken out, in any case and also in its
+// escaped form, so a log line never names who tried to sign in.
+export function withoutUsername(text, username) {
+  let out = text;
+  for (const form of new Set([username, escapeFilter(username)])) {
+    out = out.replace(new RegExp(form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu'), '<username>');
+  }
+  return out;
 }
 
 // An attribute's values as a list of strings, whatever case the server used
@@ -260,7 +280,7 @@ export async function ldapSignIn(username, password, { env = process.env, connec
     return { user: await withDeadline(run(), deadlineMs) };
   } catch (err) {
     if (err instanceof Refused) return { status: 401, error: WRONG };
-    const reason = String(err?.message ?? err).split(username).join('<username>');
+    const reason = withoutUsername(String(err?.message ?? err), username);
     log(`LDAP sign-in could not finish (${stage}): ${reason}`);
     return { status: 503, error: UNAVAILABLE };
   } finally {

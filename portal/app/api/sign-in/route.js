@@ -49,13 +49,13 @@ export async function POST(request) {
   const password = form.get('password');
   const userKey = typeof username === 'string' ? username.trim().toLowerCase() : '';
   const address = clientAddress(request);
-  if (!limits.address.take(address)) return html(429, 'Sign-in failed', TOO_MANY);
+  if (address !== null && !limits.address.take(address)) return html(429, 'Sign-in failed', TOO_MANY);
   if (!limits.username.take(userKey)) return html(429, 'Sign-in failed', TOO_MANY);
   const found = await ldapSignIn(username, password);
   if (found.error) return html(found.status, 'Sign-in failed', `${found.error} Go back to try again.`);
   const result = signSession(found.user);
   if (result.error) return html(result.status, 'Sign-in failed', result.error);
-  limits.address.succeeded(address);
+  if (address !== null) limits.address.succeeded(address);
   limits.username.succeeded(userKey);
   return signedIn(request, result.token, form.get('next'));
 }

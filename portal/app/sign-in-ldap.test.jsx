@@ -98,6 +98,12 @@ test('after 30 failures from one address it is refused, whatever the username', 
   expect((await signIn(post({ username: 'alice', password: 'alice-pw' }, { 'x-forwarded-for': '198.51.100.1' }))).status).toBe(303);
 });
 
+test('with LDAP_ADDRESS_LIMIT=false there is no per-address limit, only the per-username one', async () => {
+  vi.stubEnv('LDAP_ADDRESS_LIMIT', 'false');
+  for (let i = 0; i < 35; i += 1) expect((await signIn(post({ username: `user${i}`, password: 'x' }))).status).toBe(401);
+  expect((await signIn(post({ username: 'alice', password: 'alice-pw' }))).status).toBe(303);
+});
+
 test('successful sign-ins do not use up the limit', async () => {
   for (let i = 0; i < 8; i += 1) expect((await signIn(post({ username: 'alice', password: 'alice-pw' }))).status).toBe(303);
 });
