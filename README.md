@@ -418,6 +418,65 @@ machine, set `listenAddress: 127.0.0.1` in `k8s/kind/cluster.yaml` before
 creating the cluster. Remove the cluster with
 `KIND_EXPERIMENTAL_PROVIDER=podman kind delete cluster --name portal-shell`.
 
+## Publishing images to your registry
+
+`scripts/publish-images.mjs` builds the four images and pushes them to a
+registry you choose, as `<registry>/portal-demo-portal:<tag>` (also
+`portal-demo-billing`, `-hr`, `-support`). The registry name is never stored in
+this repository.
+
+```bash
+docker login registry.example.com              # you log in; the script never sees a password (podman login for Podman)
+node scripts/publish-images.mjs --registry registry.example.com/team --platform linux/amd64 --dry-run   # look first
+node scripts/publish-images.mjs --registry registry.example.com/team --platform linux/amd64
+```
+
+- **Tag.** The default is the short git commit. The script refuses to run with
+  uncommitted changes, so a tag always matches its code (`--allow-dirty` to
+  override, `--tag v1` to name it yourself).
+- **Platform.** Images are built for the machine you run on. On an Apple
+  silicon Mac that is arm64, and most company clusters are amd64, so pass
+  `--platform linux/amd64`. Docker and Podman both accept it (the build runs
+  under emulation, so it is slower).
+- **Pick images and tools.** `--only portal,billing` pushes some of them,
+  `--podman` uses Podman instead of Docker. `--insecure` (Podman only) pushes
+  without TLS: for a throwaway local registry, never a real one.
+- **Pointing Kubernetes at it.** The script ends by printing an `images:`
+  block with your registry and tag. Put it in your own kustomization, kept
+  outside git, that lists this repository's folder as a resource:
+
+  ```yaml
+  # my-cluster/kustomization.yaml
+  resources:
+    - ../portal-demo/k8s/demo      # or k8s/shell
+  images:                          # paste the block the script printed
+    - name: portal-image
+      newName: registry.example.com/team/portal-demo-portal
+      newTag: "3f2a1bc"
+  ```
+
+  Then `kubectl apply -k my-cluster`. The overlay's `images:` replaces the
+  placeholder names in `k8s/shell` and `k8s/demo`, which stay untouched.
+- **Pull access.** A private registry needs a pull secret in the cluster.
+  Create it yourself, never commit it:
+
+  ```bash
+  kubectl create secret docker-registry registry-pull \
+    --docker-server=registry.example.com --docker-username=<user> --docker-password=<password>
+  ```
+
+  Then add `imagePullSecrets: [{name: registry-pull}]` to the pod specs, for
+  example with a patch in your overlay, or attach it to the namespace's
+  default service account:
+  `kubectl patch serviceaccount default -p '{"imagePullSecrets":[{"name":"registry-pull"}]}'`.
+- **Optional CI.** `.github/workflows/publish.yml` runs the same script on
+  every push to `main`, with `--platform linux/amd64`. It skips itself, with a
+  message, until you set the repository variable `REGISTRY` and the secrets
+  `REGISTRY_USERNAME` and `REGISTRY_PASSWORD`. GitHub-hosted runners usually
+  cannot reach a company-internal registry, so running the script from a
+  company machine is the main path. Do not make this workflow a required check;
+  `CI ok` stays the only one.
+
 ## Themes
 
 The portal has three themes, Navy (the default), Signature and Quiet, each with a light and a dark palette.
@@ -478,9 +537,9 @@ the others.
 
 **Adding an app:** create its folder under `apps/`. CI finds it automatically.
 
-**Not set up yet:** pushing images to a registry and deploying. Each app's
-pipeline would end with a push of `<app>:<commit>` and a deploy of just that
-app. That needs your registry and hosting details.
+**Publishing and deploying:** pushing images is optional and separate, see
+"Publishing images to your registry". Deploying is not set up; it needs your
+hosting details.
 
 ## Sign-in and access control
 

@@ -87,11 +87,13 @@ jobs:
           --test-coverage-include=scripts/setup-env.mjs
           --test-coverage-include=scripts/demo-apps.mjs
           --test-coverage-include=scripts/k8s-objects.mjs
+          --test-coverage-include=scripts/publish-images.mjs
           --test-coverage-include=mongo/init/create-app-users.js
           --test-coverage-lines=90 --test-coverage-branches=90 --test-coverage-functions=90
           scripts/check-boundaries.test.mjs scripts/changed-apps.test.mjs
           scripts/derive-app-key.test.mjs scripts/setup-env.test.mjs
           scripts/demo-apps.test.mjs scripts/k8s-objects.test.mjs
+          scripts/publish-images.test.mjs
           mongo/create-app-users.test.mjs
       - name: No app reaches into another app's folder
         run: node scripts/check-boundaries.mjs

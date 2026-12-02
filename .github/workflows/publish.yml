@@ -1,0 +1,67 @@
+# Optional: pushes the four images to your container registry when main changes.
+# Does nothing until you set, in the repository settings:
+#   variable REGISTRY            e.g. registry.example.com/team
+#   secrets  REGISTRY_USERNAME and REGISTRY_PASSWORD
+# GitHub-hosted runners usually cannot reach a company-internal registry. In
+# that case run `node scripts/publish-images.mjs` from a company machine
+# instead (see "Publishing images to your registry" in README.md).
+# This workflow is separate from ci.yml and must NOT be a required check.
+name: Publish images
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-images
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish images
+    # A manual run from another branch would push unreviewed code with the
+    # real registry login, so only main publishes.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      REGISTRY: ${{ vars.REGISTRY }}
+      REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+    steps:
+      - name: Check the registry settings
+        id: check
+        run: |
+          if [ -z "$REGISTRY" ] || [ -z "$REGISTRY_USERNAME" ] || [ -z "$REGISTRY_PASSWORD" ]; then
+            echo "Skipping: set the REGISTRY variable and the REGISTRY_USERNAME and REGISTRY_PASSWORD secrets to publish images."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "host=${REGISTRY%%/*}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.check.outputs.enabled == 'true'
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        if: steps.check.outputs.enabled == 'true'
+        with:
+          node-version: 22
+
+      - name: Log in to the registry
+        if: steps.check.outputs.enabled == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0, pinned: it receives the registry password
+        with:
+          registry: ${{ steps.check.outputs.host }} # host only, without the /team path
+          username: ${{ secrets.REGISTRY_USERNAME }}
+          password: ${{ secrets.REGISTRY_PASSWORD }}
+
+      - name: Build and push (linux/amd64)
+        if: steps.check.outputs.enabled == 'true'
+        run: node scripts/publish-images.mjs --registry "$REGISTRY" --platform linux/amd64

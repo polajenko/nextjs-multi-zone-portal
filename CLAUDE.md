@@ -26,6 +26,8 @@ node scripts/k8s-objects.mjs shell | kubectl apply -f - && kubectl apply -k k8s/
 node scripts/k8s-objects.mjs demo | kubectl apply -f - && kubectl apply -k k8s/demo     # add the demo apps
 kubectl apply -k k8s/shell && kubectl rollout status deployment/portal && kubectl delete deploy,svc,job,networkpolicy,configmap,secret -l portal-demo/part=demo-apps   # back to the shell (portal first)
 
+node scripts/publish-images.mjs --registry <host/path> [--platform linux/amd64] [--podman] [--dry-run]   # build and push the 4 images (log in first; prints a kustomize images: block)
+
 cd <app> && npm ci                      # each app has its own package.json and lockfile; there is no root package
 cd <app> && npm test                    # Vitest with coverage; FAILS below 90% lines/branches/functions/statements
 cd <app> && npx vitest run lib/registry.test.js            # one test file
