@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { MAX_PER_ADDRESS, MAX_PER_USERNAME, TOO_MANY, WINDOW_MS, clientAddress, createLimiter, signInLimits } from './rate-limit.js';
+import { MAX_KEYS, MAX_PER_ADDRESS, MAX_PER_USERNAME, TOO_MANY, WINDOW_MS, clientAddress, createLimiter, signInLimits } from './rate-limit.js';
 
 test('a key gets `max` attempts in its window, then none until the window ends', () => {
   const limiter = createLimiter({ max: 3, windowMs: 1000 });
@@ -65,7 +65,7 @@ test('LDAP_ADDRESS_LIMIT=false turns the per-address limit off (no address)', ()
 });
 
 test('the sign-in limits are 5 per username and 30 per address in 15 minutes', () => {
-  expect([MAX_PER_USERNAME, MAX_PER_ADDRESS, WINDOW_MS]).toEqual([5, 30, 900000]);
+  expect([MAX_PER_USERNAME, MAX_PER_ADDRESS, WINDOW_MS, MAX_KEYS]).toEqual([5, 30, 900000, 100000]);
   expect(TOO_MANY).toBe('Too many sign-in attempts. Try again in a few minutes.');
   expect(signInLimits.username.take('x')).toBe(true);
   expect(signInLimits.address.take('y')).toBe(true);

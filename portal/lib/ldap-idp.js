@@ -232,7 +232,7 @@ const warned = new Set();
 export async function ldapSignIn(username, password, { minWrongMs = MIN_WRONG_MS, ...options } = {}) {
   const started = Date.now();
   const result = await check(username, password, options);
-  if (result.status === 401) await sleep(started + minWrongMs - Date.now());
+  if (result.status === 401) await sleep(Math.max(0, started + minWrongMs - Date.now()));
   return result;
 }
 

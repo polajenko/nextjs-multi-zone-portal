@@ -6,7 +6,7 @@
 // sent at once can't slip past the limit. A successful sign-in gives the slot
 // back (see `succeeded`), so only failures count.
 export const WINDOW_MS = 15 * 60 * 1000;
-export const MAX_KEYS = 10000;
+export const MAX_KEYS = 100000; // keys are at most 128 characters, so a few MB at most
 
 export function createLimiter({ max, windowMs = WINDOW_MS, maxKeys = MAX_KEYS }) {
   const hits = new Map(); // key -> { count, resetAt }

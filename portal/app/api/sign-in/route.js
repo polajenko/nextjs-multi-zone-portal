@@ -1,7 +1,7 @@
 import { authProvider } from '../../../lib/auth-provider.js';
 import { TOKEN_TTL_S, issueToken } from '../../../lib/dev-idp.js';
 import { htmlHeaders, portalPage } from '../../../lib/forward.js';
-import { ldapSignIn } from '../../../lib/ldap-idp.js';
+import { ldapSignIn, usernameOk } from '../../../lib/ldap-idp.js';
 import { TOO_MANY, clientAddress, signInLimits as limits } from '../../../lib/rate-limit.js';
 import { crossSite, isHttps, safeNext, sessionCookie, signSession } from '../../../lib/session.js';
 
@@ -47,18 +47,26 @@ export async function POST(request) {
 
   const username = form.get('username');
   const password = form.get('password');
-  const userKey = typeof username === 'string' ? username.trim().toLowerCase() : '';
+  // Usernames ldapSignIn would refuse anyway share one key, so a key is never
+  // longer than MAX_USERNAME.
+  const userKey = usernameOk(username) ? username.trim().toLowerCase() : '';
   const address = clientAddress(request);
-  if (!limits.username.take(userKey)) return html(429, 'Sign-in failed', TOO_MANY);
-  if (address !== null && !limits.address.take(address)) {
-    limits.username.succeeded(userKey); // not tried, so it doesn't count for the username
+  // Gives back the slots of an attempt that doesn't count: it succeeded, the
+  // other limit refused it, or the directory was down.
+  const giveBack = (which) => {
+    if (which.address && address !== null) limits.address.succeeded(address);
+    if (which.username) limits.username.succeeded(userKey);
+  };
+  if (address !== null && !limits.address.take(address)) return html(429, 'Sign-in failed', TOO_MANY);
+  if (!limits.username.take(userKey)) {
+    giveBack({ address: true });
     return html(429, 'Sign-in failed', TOO_MANY);
   }
   const found = await ldapSignIn(username, password);
+  if (found.status === 503) giveBack({ address: true, username: true });
   if (found.error) return html(found.status, 'Sign-in failed', `${found.error} Go back to try again.`);
   const result = signSession(found.user);
   if (result.error) return html(result.status, 'Sign-in failed', result.error);
-  if (address !== null) limits.address.succeeded(address);
-  limits.username.succeeded(userKey);
+  giveBack({ address: true, username: true });
   return signedIn(request, result.token, form.get('next'));
 }

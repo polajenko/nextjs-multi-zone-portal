@@ -661,7 +661,8 @@ whole sign-in 10. The connection is always closed afterwards.
 **Too many attempts.** After 5 failed sign-ins for one username, or 30 from
 one client address, within 15 minutes, the portal answers "Too many sign-in
 attempts. Try again in a few minutes." without asking the directory. A
-successful sign-in doesn't count. Two limits to know:
+successful sign-in doesn't count, and neither does one the directory couldn't
+answer. Things to know:
 
 - **The counts live in each portal process.** With several portal pods each
   counts on its own, and a restart forgets them. The directory's own lockout
@@ -677,6 +678,10 @@ successful sign-in doesn't count. Two limits to know:
   for 15 minutes.
 - **Anyone can lock out one named user** by getting their password wrong 5
   times. The lock lasts 15 minutes and ends by itself.
+- **A huge flood can block new usernames.** The portal remembers up to
+  100,000 usernames and never forgets a locked one early (so a flood can't
+  unlock it). If someone locks all 100,000, sign-in for usernames not already
+  on the list waits until the oldest locks end, up to 15 minutes.
 
 **Timing.** Every "wrong" answer takes at least half a second, so an unknown
 username (answered after the search) can't be told from a wrong password
@@ -739,7 +744,7 @@ apps' tokens; without it nobody gets in.
 
 ```bash
 AUTH_PROVIDER=open node scripts/demo-apps.mjs install --podman   # compose: or put AUTH_PROVIDER=open in .env
-node scripts/demo-apps.mjs install --podman                      # back to the dev sign-in
+node scripts/demo-apps.mjs install --podman                      # back to the dev sign-in (remove that line from .env first, if you added it)
 kubectl apply -k k8s/demo-open                                   # Kubernetes: the demo in open mode
 ```
 

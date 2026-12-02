@@ -105,6 +105,30 @@ test('with LDAP_ADDRESS_LIMIT=false there is no per-address limit, only the per-
   expect((await signIn(post({ username: 'alice', password: 'alice-pw' }))).status).toBe(303);
 });
 
+test('a refused address adds no username to the table, and odd usernames share one short key', async () => {
+  signInLimits.address = createLimiter({ max: 1 });
+  const from = { 'x-forwarded-for': '203.0.113.7' };
+  await signIn(post({ username: 'first', password: 'x' }, from));
+  const before = signInLimits.username.size();
+  for (let i = 0; i < 5; i += 1) expect((await signIn(post({ username: `new${i}`, password: 'x' }, from))).status).toBe(429);
+  expect(signInLimits.username.size()).toBe(before);
+  signInLimits.address = createLimiter({ max: 30 });
+  for (const username of ['x'.repeat(5000), 'a\u0000b', '']) await signIn(post({ username, password: 'x' }));
+  expect(signInLimits.username.size()).toBe(before + 1);
+});
+
+test('a refused username gives its address slot back', async () => {
+  signInLimits.address = createLimiter({ max: 6 });
+  for (let i = 0; i < 5; i += 1) await signIn(post({ username: 'bob', password: 'x' }));
+  for (let i = 0; i < 3; i += 1) expect((await signIn(post({ username: 'bob', password: 'x' }))).status).toBe(429);
+  expect((await signIn(post({ username: 'alice', password: 'alice-pw' }))).status).toBe(303);
+});
+
+test('a directory that is down does not use up anyone\'s attempts', async () => {
+  ldap.signIn.mockResolvedValue({ status: 503, error: UNAVAILABLE });
+  for (let i = 0; i < 8; i += 1) expect((await signIn(post({ username: 'alice', password: 'alice-pw' }))).status).toBe(503);
+});
+
 test('successful sign-ins do not use up the limit', async () => {
   for (let i = 0; i < 8; i += 1) expect((await signIn(post({ username: 'alice', password: 'alice-pw' }))).status).toBe(303);
 });
