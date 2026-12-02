@@ -213,3 +213,27 @@ test('with no sign-in provider, POST /api/sign-in refuses a valid demo user from
     expect(await res.text()).toContain('Sign-in is not set up on this portal yet.');
   }
 });
+
+test('open mode: the sign-in page says no sign-in is needed and links on to the safe next', async () => {
+  vi.stubEnv('AUTH_PROVIDER', 'open');
+  render(await SignIn({ searchParams: Promise.resolve({ next: '/billing?x=1' }) }));
+  expect(screen.getByText(/demo mode: there is no sign-in/)).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Continue' }).getAttribute('href')).toBe('/billing?x=1');
+  expect(document.querySelector('form')).toBeNull();
+  cleanup();
+  vi.stubEnv('AUTH_TOKEN_SECRET', '');
+  render(await SignIn({ searchParams: Promise.resolve({ next: '//evil.com' }) }));
+  expect(screen.getByText(/The demo is turned off: AUTH_TOKEN_SECRET is missing/)).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Continue' }).getAttribute('href')).toBe('/');
+});
+
+test('open mode: POST /api/sign-in sets no cookie and goes to the safe next', async () => {
+  vi.stubEnv('AUTH_PROVIDER', 'open');
+  for (const [next, location] of [['/hr?a=1', '/hr?a=1'], ['https://evil.com', '/']]) {
+    const res = await signIn(post({ user: 'alice', next }));
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe(location);
+    expect(res.headers.has('set-cookie')).toBe(false);
+  }
+  expect((await signIn(post({ next: '/' }, { 'sec-fetch-site': 'cross-site' }))).status).toBe(403);
+});

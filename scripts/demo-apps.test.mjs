@@ -157,10 +157,10 @@ test('the demo grants give dave support, and include an expired and an inactive 
   assert.ok(grants.some((g) => g.active === false));
 });
 
-test('compose.apps.yaml points the portal at the demo config and turns on the dev sign-in', () => {
+test('compose.apps.yaml points the portal at the demo config and turns on the dev sign-in (or open, when asked)', () => {
   const overlay = readFileSync(new URL('../compose.apps.yaml', import.meta.url), 'utf8');
   assert.match(overlay, /- \.\/demo\/portal-config:\/app\/demo-config:ro,z/);
-  for (const line of ['AUTH_PROVIDER: dev', 'APPS_FILE: /app/demo-config/apps.json', 'DEMO_USERS_FILE: /app/demo-config/demo-users.json', 'DEMO_GRANTS_FILE: /app/demo-config/demo-grants.json']) {
+  for (const line of ['AUTH_PROVIDER: ${AUTH_PROVIDER:-dev}', 'APPS_FILE: /app/demo-config/apps.json', 'DEMO_USERS_FILE: /app/demo-config/demo-users.json', 'DEMO_GRANTS_FILE: /app/demo-config/demo-grants.json']) {
     assert.ok(overlay.includes(line), line);
   }
   assert.doesNotMatch(readFileSync(new URL('../compose.yaml', import.meta.url), 'utf8'), /AUTH_PROVIDER:|DEMO_/);

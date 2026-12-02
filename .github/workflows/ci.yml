@@ -116,7 +116,7 @@ jobs:
           docker compose -f compose.yaml -f compose.ldap-test.yaml config --quiet
       - name: The Kubernetes shell and demo manifests build
         run: |
-          kubectl kustomize k8s/shell > /dev/null && kubectl kustomize k8s/demo > /dev/null
+          kubectl kustomize k8s/shell > /dev/null && kubectl kustomize k8s/demo > /dev/null && kubectl kustomize k8s/demo-open > /dev/null
           kubectl create --dry-run=client --validate=false -f k8s/shell/sign-in-ldap.example.yaml -o name
 
   ci-ok:

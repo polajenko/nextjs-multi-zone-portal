@@ -272,3 +272,33 @@ test('GET /portal-bar.js is not cached for good outside a real build', () => {
   expect(barGET(new Request('http://localhost:3000/portal-bar.js?v=dev')).headers.get('cache-control')).toBe('no-cache');
   expect(barGET(new Request('http://localhost:3000/portal-bar.js')).headers.get('cache-control')).toBe('no-cache');
 });
+
+test('open mode: no cookie needed, the guest goes through the access hook and each app gets a guest token', async () => {
+  vi.stubEnv('AUTH_PROVIDER', 'open');
+  accessFor.mockImplementation(async (user, apps) => ({ ok: true, apps: user.roles.includes('admin') ? apps : [] }));
+  const res = await proxy(req('/hr/api/people', json));
+  expect(res.headers.get('x-middleware-rewrite')).toBe('http://hr:3000/hr/api/people');
+  expect(accessFor.mock.calls[0][0]).toEqual({ sub: 'guest', name: 'Guest', roles: ['admin'] });
+  expect(bearerUser(res.headers.get('x-middleware-request-authorization'), 'hr')).toEqual({ sub: 'guest', name: 'Guest', roles: ['admin'] });
+  // A session cookie is ignored: still the guest, never bob.
+  const withCookie = await proxy(req('/billing/api/invoices', signedIn(BOB, json)));
+  expect(bearerUser(withCookie.headers.get('x-middleware-request-authorization'), 'billing')?.sub).toBe('guest');
+  // The access hook still decides: a guest with no matching role is refused.
+  vi.stubEnv('OPEN_MODE_ROLES', 'nothing');
+  expect((await proxy(req('/billing', page))).status).toBe(403);
+});
+
+test('open mode without a usable secret lets nobody in', async () => {
+  vi.stubEnv('AUTH_PROVIDER', 'open');
+  vi.stubEnv('AUTH_TOKEN_SECRET', '');
+  expect((await proxy(req('/billing/api/invoices', json))).status).toBe(401);
+});
+
+test('GET /api/nav in open mode: the guest, marked open, with the apps the hook allows', async () => {
+  vi.stubEnv('AUTH_PROVIDER', 'open');
+  vi.stubEnv('OPEN_MODE_ROLES', 'billing');
+  expect(await (await navGET(req('/api/nav'))).json()).toEqual({
+    user: { name: 'Guest', open: true },
+    links: [{ name: 'Home', href: '/' }, { name: 'Billing', href: '/billing' }],
+  });
+});

@@ -38,7 +38,11 @@ services:
       # it), and chosen with the variables below.
       - ./demo/portal-config:/app/demo-config:ro,z
     environment:
-      AUTH_PROVIDER: dev # the development sign-in stand-in: pick a demo user, no password
+      # dev (default): the development sign-in stand-in, pick a demo user, no password.
+      # open: demo mode with no sign-in at all, everyone is "Guest" (admin). Choose it
+      # with AUTH_PROVIDER=open in .env or the shell, e.g.
+      # `AUTH_PROVIDER=open node scripts/demo-apps.mjs install`. Never with real data.
+      AUTH_PROVIDER: ${AUTH_PROVIDER:-dev}
       APPS_FILE: /app/demo-config/apps.json
       DEMO_USERS_FILE: /app/demo-config/demo-users.json
       DEMO_GRANTS_FILE: /app/demo-config/demo-grants.json

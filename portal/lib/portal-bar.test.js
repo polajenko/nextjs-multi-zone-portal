@@ -176,6 +176,19 @@ test('signed in: the header offers "Sign out (name)" as a POST form', async () =
   expect(auth().querySelector('a')).toBeNull();
 });
 
+test('open mode: the header says "Demo mode: no sign-in", with no sign-out and no sign-in', async () => {
+  await mountPortalBar({ document, fetch: ok(links, { name: 'Guest', open: true }), pathname: '/' });
+  expect(auth().textContent).toBe('Demo mode: no sign-in');
+  expect(auth().querySelector('.demo-mode').tagName).toBe('STRONG');
+  expect(auth().querySelector('form')).toBeNull();
+  expect(auth().querySelector('a')).toBeNull();
+  // Only exactly true counts.
+  document.getElementById('portal-bar').remove();
+  document.getElementById('portal-footer').remove();
+  await mountPortalBar({ document, fetch: ok(links, { name: 'Bob', open: 'yes' }), pathname: '/' });
+  expect(auth().querySelector('button').textContent).toBe('Sign out (Bob)');
+});
+
 test('the sign-in page itself shows no sign-in or sign-out control', async () => {
   await mountPortalBar({ document, fetch: ok([{ name: 'Home', href: '/' }]), pathname: '/sign-in' });
   expect(auth().textContent).toBe('');

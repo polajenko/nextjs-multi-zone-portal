@@ -26,7 +26,8 @@ const signedIn = (request, token, next) =>
 //   ldap: form fields username, password, next. Checks them against the
 //         directory. The password is never logged, shown or put in a URL, and
 //         error messages leave out the username too.
-// Either way it sets the session cookie and goes to `next`.
+//   open: demo mode, nobody signs in. Goes to `next` with no cookie.
+// dev and ldap set the session cookie and go to `next`.
 export async function POST(request) {
   const provider = authProvider();
   if (provider === 'none') return html(403, 'Sign-in refused', 'Sign-in is not set up on this portal yet.');
@@ -37,6 +38,7 @@ export async function POST(request) {
   } catch {
     return html(400, 'Sign-in failed', 'The sign-in form was not sent correctly.');
   }
+  if (provider === 'open') return new Response(null, { status: 303, headers: { location: safeNext(form.get('next')), 'cache-control': 'no-store' } });
   if (provider === 'dev') {
     const result = issueToken(form.get('user'));
     if (result.error) return html(result.status, 'Sign-in failed', result.error);

@@ -12,6 +12,7 @@ export const metadata = { title: 'Sign in · Company Portal' };
 //   dev:  DEVELOPMENT STAND-IN for Microsoft Entra ID sign-in: pick a demo
 //         user, no password. Each button posts to /api/sign-in.
 //   ldap: a username and password form that posts to /api/sign-in.
+//   open: demo mode: says no sign-in is needed, with a link on to `next`.
 //   none: says sign-in is not set up.
 // Either form keeps `next`, so the user returns where they were going.
 export default async function SignIn({ searchParams }) {
@@ -27,6 +28,16 @@ export default async function SignIn({ searchParams }) {
   const params = await searchParams;
   const next = safeNext(typeof params?.next === 'string' ? params.next : '/');
   const problem = secretProblem(process.env.AUTH_TOKEN_SECRET);
+  if (provider === 'open') {
+    return (
+      <>
+        <h1 className="display mb-4 text-4xl text-heading">Sign in</h1>
+        <p className="mb-4">This portal is in demo mode: there is no sign-in, everyone gets in as Guest.</p>
+        {problem && <p className="mb-4 text-brand-text">The demo is turned off: {problem}</p>}
+        <a className="text-brand-text underline" href={next}>Continue</a>
+      </>
+    );
+  }
   if (provider === 'ldap') return <LdapForm next={next} problem={problem ?? ldapConfig().problem} />;
   const users = listDemoUsers();
   return (

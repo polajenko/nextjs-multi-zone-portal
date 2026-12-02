@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { appKey, sessionKey, signToken, verifyToken } from './jwt.js';
-import { APP_TOKEN_TTL_S, SESSION_COOKIE, appToken, crossSite, headersForApp, isHttps, readSession, safeNext, sessionCookie, withoutSessionCookie } from './session.js';
+import { APP_TOKEN_TTL_S, SESSION_COOKIE, SESSION_TTL_S, appToken, signSession, crossSite, headersForApp, isHttps, readSession, safeNext, sessionCookie, withoutSessionCookie } from './session.js';
 
 const SECRET = 'a-test-secret-that-is-at-least-32-chars';
 const t = Math.floor(Date.now() / 1000);
@@ -120,4 +120,24 @@ test('one app\'s key cannot make a token that another app accepts', () => {
   const claims = { sub: 'mallory', name: 'M', roles: ['admin'], iss: 'portal-dev-idp', aud: 'hr', iat: t, exp: t + 300 };
   expect(verifyToken(signToken(claims, appKey(SECRET, 'billing')), appKey(SECRET, 'hr'), { audience: 'hr' })).toBeNull();
   expect(verifyToken(signToken(claims, appKey(SECRET, 'hr')), appKey(SECRET, 'hr'), { audience: 'hr' })?.sub).toBe('mallory');
+});
+
+test('open mode: everyone is the guest, any cookie is ignored, and no secret means nobody', () => {
+  const env = { AUTH_TOKEN_SECRET: SECRET, AUTH_PROVIDER: 'open' };
+  const guest = { user: { sub: 'guest', name: 'Guest', roles: ['admin'] }, token: null };
+  for (const cookie of [undefined, '', 'junk', token]) expect(readSession(cookie, { env })).toEqual(guest);
+  expect(readSession(undefined, { env: { ...env, OPEN_MODE_ROLES: 'hr' } }).user.roles).toEqual(['hr']);
+  for (const AUTH_TOKEN_SECRET of [undefined, 'short']) expect(readSession(undefined, { env: { ...env, AUTH_TOKEN_SECRET } })).toBeNull();
+  // The guest's app token is signed as for any user, so apps with their own check accept it.
+  const forHr = appToken(guest.user, 'hr', { env });
+  expect(verifyToken(forHr, appKey(SECRET, 'hr'), { audience: 'hr' })).toEqual({ sub: 'guest', name: 'Guest', roles: ['admin'] });
+});
+
+test('signSession signs a one-hour session token, and refuses with a bad secret', () => {
+  const now = t * 1000;
+  const { token: signed } = signSession({ sub: 'x', name: 'X', roles: ['r'] }, { env: { AUTH_TOKEN_SECRET: SECRET }, now });
+  expect(verifyToken(signed, sessionKey(SECRET), { audience: 'portal-session', now })).toEqual({ sub: 'x', name: 'X', roles: ['r'] });
+  expect(verifyToken(signed, sessionKey(SECRET), { audience: 'portal-session', now: now + (SESSION_TTL_S + 61) * 1000 })).toBeNull();
+  expect(SESSION_TTL_S).toBe(3600);
+  expect(signSession({ sub: 'x' }, { env: {} })).toEqual({ status: 503, error: 'Sign-in is turned off: AUTH_TOKEN_SECRET is missing or shorter than 32 characters.' });
 });

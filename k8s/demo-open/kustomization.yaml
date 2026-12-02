@@ -1,0 +1,24 @@
+# THE DEMO ADD-ON IN OPEN MODE: the same as ../demo, but with no sign-in at all.
+# Every visitor is "Guest" with the admin role, so they can open every app.
+# Only for showing the demo apps; never on anything with real data, and keep
+# the port to this machine (see README.md, "Open mode").
+#   node scripts/k8s-objects.mjs demo | kubectl apply -f -
+#   kubectl apply -k k8s/demo-open
+# Back to the normal demo with `kubectl apply -k k8s/demo`; back to the shell
+# as for the demo.
+resources:
+  - ../demo
+
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: portal
+      spec:
+        template:
+          spec:
+            containers:
+              - name: portal
+                env:
+                  - { name: AUTH_PROVIDER, value: open }

@@ -7,8 +7,9 @@ import { BAR_THEME, pick, readCookie } from './theme.js';
 // mountPortalBar is sent to the browser as source text (see BAR_SCRIPT), so it
 // must be self-contained: no imports and no outside variables.
 //
-// /api/nav answers { user: { name } | null, links: [{ name, href }] }. The
-// header shows "Sign in" (back to this page afterwards) or "Sign out (name)".
+// /api/nav answers { user: { name, open? } | null, links: [{ name, href }] }.
+// The header shows "Sign in" (back to this page afterwards), "Sign out (name)",
+// or in open mode (no sign-in) "Demo mode: no sign-in".
 export function mountPortalBar({ document, fetch, pathname, search = '', hash = '', theme = null, pick, readCookie }) {
   if (document.getElementById('portal-bar') || document.getElementById('portal-footer')) return Promise.resolve(false);
 
@@ -60,6 +61,8 @@ export function mountPortalBar({ document, fetch, pathname, search = '', hash = 
         select option { color: var(--c-ink, CanvasText); background: var(--c-surface, Canvas); }
         a:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
         .auth form { margin: 0; }
+        .demo-mode { display: inline-flex; align-items: center; min-height: 32px; padding: 0 .6rem; border-radius: var(--t-radius-button, 6px);
+                     border: 2px solid var(--c-brand, currentColor); font-size: 14px; }
       </style>
       <div class="frame" data-theme="${look.theme}" data-mode="${look.mode}">${html}</div>`;
     return { host, shadow };
@@ -149,10 +152,16 @@ export function mountPortalBar({ document, fetch, pathname, search = '', hash = 
   };
 
   // Signed in: a sign-out button. Signed out: a link to sign in that returns
-  // here, keeping the query and #fragment. Nothing on the sign-in page itself.
+  // here, keeping the query and #fragment. Open mode: a plain marker, no
+  // sign-out. Nothing on the sign-in page itself.
   const showAuth = (user) => {
     if (pathname === '/sign-in') return;
-    if (user && typeof user.name === 'string') {
+    if (user && user.open === true) {
+      const marker = document.createElement('strong');
+      marker.className = 'demo-mode';
+      marker.textContent = 'Demo mode: no sign-in';
+      auth.append(marker);
+    } else if (user && typeof user.name === 'string') {
       const form = document.createElement('form');
       form.method = 'post';
       form.action = '/api/sign-out';
