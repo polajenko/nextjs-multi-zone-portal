@@ -81,8 +81,8 @@ test('a post from another site, or one that is not a form, is refused before the
   expect(ldap.signIn).not.toHaveBeenCalled();
 });
 
-test('after 5 failures for one username (any case or spacing) it is refused for a while, without asking the directory', async () => {
-  for (const username of ['bob', 'Bob', ' BOB ', 'bob', 'bob']) expect((await signIn(post({ username, password: 'x' }))).status).toBe(401);
+test('after 5 failures for one username (any case, spacing or full-width letters) it is refused for a while, without asking the directory', async () => {
+  for (const username of ['bob', 'Bob', ' BOB ', 'ｂｏｂ', 'Ｂob']) expect((await signIn(post({ username, password: 'x' }))).status).toBe(401);
   const res = await signIn(post({ username: 'bob', password: 'right-or-not' }));
   expect(res.status).toBe(429);
   expect(await res.text()).toContain('Too many sign-in attempts. Try again in a few minutes.');

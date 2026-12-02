@@ -47,9 +47,10 @@ export async function POST(request) {
 
   const username = form.get('username');
   const password = form.get('password');
-  // Usernames ldapSignIn would refuse anyway share one key, so a key is never
-  // longer than MAX_USERNAME.
-  const userKey = usernameOk(username) ? username.trim().toLowerCase() : '';
+  // Usernames ldapSignIn would refuse anyway share one key, so keys stay
+  // short. The key folds what the directory treats as the same name (case,
+  // full-width letters, runs of spaces), so variants share one limit.
+  const userKey = usernameOk(username) ? username.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase() : '';
   const address = clientAddress(request);
   // Gives back the slots of an attempt that doesn't count: it succeeded, the
   // other limit refused it, or the directory was down.
