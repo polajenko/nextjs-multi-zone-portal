@@ -233,14 +233,28 @@ every team can use it.
 
 ## Adding a fourth team app
 
-1. Copy `apps/billing` to `apps/<name>` and set `BASE_PATH` in `lib/base.js`
-   to `/<name>`.
-2. Add a service for it in `compose.yaml` and start it:
-   `docker compose up --build -d <name>`.
-3. Add an entry to `portal/config/apps.json`.
+1. Copy `apps/support` (the app without a hook) to `apps/<name>` and set
+   `BASE_PATH` in `lib/base.js` to `/<name>`. To start from `apps/billing`
+   instead, also follow "The app access hook" below for its token key.
+2. In `compose.yaml`:
+   - add a service for it, copied from `support`, with
+     `MONGO_URL: mongodb://<name>:${<NAME>_DB_PASSWORD:?run node scripts/setup-env.mjs}@mongo:27017/?authSource=<name>`
+     and `MONGO_DB: <name>`
+   - add two networks, `app-<name>` and `db-<name>`, both `internal: true`;
+     put the app on both, the portal on `app-<name>` and mongo on `db-<name>`
+   - give mongo `<NAME>_DB_PASSWORD: ${<NAME>_DB_PASSWORD:?run node scripts/setup-env.mjs}`
+3. Add `<name>` to `APP_DATABASES` in `mongo/init/create-app-users.js` and to
+   `DB_USERS` in `scripts/setup-env.mjs`.
+4. Give the database user a password in `.env`. On a new machine,
+   `node scripts/setup-env.mjs` already does it. On a machine that has a `.env`,
+   add the line yourself: `echo "<NAME>_DB_PASSWORD=$(openssl rand -hex 32)" >> .env`.
+5. The database user is created only on an empty data volume, so run
+   `docker compose down -v` (deletes the sample data; it comes back by itself),
+   then `docker compose up --build -d`.
+6. Add an entry to `portal/config/apps.json`.
 
 The menu, routing and home page tile appear on the next request. The portal is
-not rebuilt.
+not rebuilt (step 5 restarts it only because of the new network).
 
 ## Releasing one team app
 
@@ -284,7 +298,7 @@ Docker and Podman both publish port 3000, so run one stack at a time
 The portal has three themes, Navy (the default), Signature and Quiet, each with a light and a dark palette.
 
 - **Where:** one file per theme, `portal/themes/<name>.css`, holding only CSS custom properties (colours as `--c-*`, shape as `--t-*`). Tailwind maps names such as `bg-canvas`, `text-ink` and `border-line` to those variables in `portal/app/globals.css`, so components never name a colour.
-- **How it is applied:** `data-theme` and `data-mode` (`light`, `dark` or `system`, which follows the device) on `<html>`. The portal serves all theme files as one stylesheet at `/portal-theme.css`; the shared header and footer link it too, so they look the same on team pages. Team apps are not restyled.
+- **How it is applied:** `data-theme` and `data-mode` (`light`, `dark` or `system`, which follows the device) on `<html>`. The portal serves all theme files as one stylesheet at `/portal-theme.css`; the shared header and footer link it too, so they look the same on team pages. Team apps keep their own look, but the mode reaches them: on a team page the header sets the standard CSS `color-scheme` on `<html>` (`light` or `dark`; none for System), so an app that follows light and dark (`color-scheme: light dark`, as all three do) switches with it. The app's own `@media (prefers-color-scheme)` rules still follow the device. On team pages the mode applies once the header script runs, so a page can briefly show the device's mode first.
 - **How users switch:** two selects in the header, Theme and Mode. The choice is saved in the cookies `portal_theme` and `portal_mode` (a year, `SameSite=Lax`). The server reads them, so the first paint is already right. Unknown values mean Navy and System.
 - **Add a theme:** copy a file in `portal/themes/`, change the values, and add one line to `portal/themes/index.js`.
 
@@ -460,9 +474,16 @@ an inactive support grant). Seeding never overwrites a grant that exists. To
 grant access by hand:
 
 ```bash
-docker compose exec mongo mongosh portal --eval \
-  'db.app_access.updateOne({userId:"bob",appId:"hr"},{$set:{active:true}},{upsert:true})'
+echo 'db.app_access.updateOne({userId:"bob",appId:"support"},{$set:{active:true}},{upsert:true})' |
+  docker compose exec -T mongo sh -c \
+  'mongosh -u root -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin portal --quiet'
 ```
+
+(With Podman, use `podman-compose exec -T` instead.) Mongo requires a
+password, so this signs in as the root user with the password from `.env`.
+Support is the example because it has no app hook. A grant to People (hr)
+gets past the portal, but People's own hook still refuses anyone without the
+hr or admin role.
 
 Answers are cached for about 60 seconds per user (at most 1000 users), so a
 change shows up within a minute. `lib/access.js` runs the hook and **fails
@@ -487,8 +508,16 @@ can add its own check at any time without a portal change:
    checks the token; it trusts the token issuer and its own key, not the portal.
    `proxy.js` (Next.js 16's name for middleware) runs it on every request under
    the app's `basePath`, including direct loads on its own port.
-2. Give the app its own key as `APP_TOKEN_KEY` in `compose.yaml`:
-   `AUTH_TOKEN_SECRET=<secret> node scripts/derive-app-key.mjs <app id>`.
+2. Give the app its own key. Add its id to `APPS_WITH_TOKEN_KEYS` in
+   `scripts/setup-env.mjs`, and in `compose.yaml` give the service
+   `APP_TOKEN_KEY: ${<NAME>_APP_TOKEN_KEY:?run node scripts/setup-env.mjs}`.
+   On a machine that already has a `.env`, add the key yourself:
+
+   ```bash
+   export $(grep ^AUTH_TOKEN_SECRET= .env)
+   echo "<NAME>_APP_TOKEN_KEY=$(node scripts/derive-app-key.mjs <app id>)" >> .env
+   ```
+
    Never give an app the master secret.
 3. Write your rule in `access.js`:
 
