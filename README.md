@@ -57,7 +57,7 @@ hand: `docker compose -f compose.yaml -f compose.apps.yaml up --build -d`.
 
 | `AUTH_PROVIDER` | Sign-in |
 |---|---|
-| not set, or `none` (the shell) | Nobody. `/sign-in` says sign-in is not set up yet, and the sign-in endpoint refuses. |
+| not set, or `none` (the shell) | Nobody. `/sign-in` says sign-in is not set up yet, the sign-in endpoint refuses, and a session cookie left over from the demo is ignored. |
 | `dev` (set by the demo add-on) | The development stand-in: pick a demo user, no password. |
 | anything else | Counts as `none`, and the portal logs why. LDAP will be the next value. |
 
@@ -361,6 +361,11 @@ kubectl apply -k k8s/demo
 kubectl delete deploy,svc,job,networkpolicy,configmap,secret -l portal-demo/part=demo-apps
 kubectl apply -k k8s/shell
 ```
+
+The demo's database user Job runs once. To run it again (for example after
+adding an app), `kubectl delete job mongo-app-users` and apply `k8s/demo`
+again. Its log line "no PORTAL_DB_PASSWORD, so no portal user was created" is
+expected: the shell already made that user.
 
 **Images.** The image names in `k8s/shell/kustomization.yaml` and
 `k8s/demo/kustomization.yaml` (`images:`) are placeholders set for a local

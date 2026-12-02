@@ -72,7 +72,9 @@ spec:
 ---
 # Only pods labelled portal-demo/mongo-client=true may connect to Mongo. The
 # portal has the label; anything added later must ask for it. Enforced only
-# when the cluster's network plugin supports NetworkPolicy.
+# when the cluster's network plugin supports NetworkPolicy. Anyone who can
+# create pods in the namespace can set the label, so this keeps out mistakes
+# and other workloads, not someone with deploy rights.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

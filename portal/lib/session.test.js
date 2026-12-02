@@ -7,7 +7,7 @@ const t = Math.floor(Date.now() / 1000);
 const token = signToken({ sub: 'bob', name: 'Bob', roles: ['billing'], iss: 'portal-dev-idp', aud: 'portal-session', iat: t, exp: t + 3600 }, sessionKey(SECRET));
 
 test('readSession gives the user and token for a valid cookie, and null otherwise', () => {
-  const env = { AUTH_TOKEN_SECRET: SECRET };
+  const env = { AUTH_TOKEN_SECRET: SECRET, AUTH_PROVIDER: 'dev' };
   expect(readSession(token, { env })).toEqual({ user: { sub: 'bob', name: 'Bob', roles: ['billing'] }, token });
   expect(readSession(undefined, { env })).toBeNull();
   expect(readSession('junk', { env })).toBeNull();
@@ -15,14 +15,20 @@ test('readSession gives the user and token for a valid cookie, and null otherwis
   expect(readSession(token, { env, now: (t + 7200) * 1000 })).toBeNull();
 });
 
+test('with no sign-in provider (the shell), even a valid session counts as signed out', () => {
+  for (const AUTH_PROVIDER of [undefined, '', 'none', 'ldap']) {
+    expect(readSession(token, { env: { AUTH_TOKEN_SECRET: SECRET, AUTH_PROVIDER } })).toBeNull();
+  }
+});
+
 test('readSession refuses a token made for an app, so an app cannot replay it as the session', () => {
-  const env = { AUTH_TOKEN_SECRET: SECRET };
+  const env = { AUTH_TOKEN_SECRET: SECRET, AUTH_PROVIDER: 'dev' };
   const forBilling = appToken({ sub: 'bob', name: 'Bob', roles: ['billing'] }, 'billing', { env });
   expect(readSession(forBilling, { env })).toBeNull();
 });
 
 test('appToken makes a 5-minute token for one app only, with the user\'s id, name and roles', () => {
-  const env = { AUTH_TOKEN_SECRET: SECRET };
+  const env = { AUTH_TOKEN_SECRET: SECRET, AUTH_PROVIDER: 'dev' };
   const now = t * 1000;
   const token = appToken({ sub: 'bob', name: 'Bob', roles: ['billing'] }, 'billing', { env, now });
   expect(verifyToken(token, appKey(SECRET, 'billing'), { audience: 'billing', now })).toEqual({ sub: 'bob', name: 'Bob', roles: ['billing'] });
@@ -39,6 +45,7 @@ test('appToken makes a 5-minute token for one app only, with the user\'s id, nam
 
 test('readSession reads the secret from the environment by default', () => {
   vi.stubEnv('AUTH_TOKEN_SECRET', SECRET);
+  vi.stubEnv('AUTH_PROVIDER', 'dev');
   try {
     expect(readSession(token)?.user.sub).toBe('bob');
   } finally {
@@ -103,7 +110,7 @@ test('headersForApp sends the token as Bearer, replacing the browser\'s, and dro
 });
 
 test('an app\'s key cannot make a token the portal accepts as a session', () => {
-  const env = { AUTH_TOKEN_SECRET: SECRET };
+  const env = { AUTH_TOKEN_SECRET: SECRET, AUTH_PROVIDER: 'dev' };
   const claims = { sub: 'mallory', name: 'M', roles: ['admin'], iss: 'portal-dev-idp', aud: 'portal-session', iat: t, exp: t + 3600 };
   expect(readSession(signToken(claims, appKey(SECRET, 'billing')), { env })).toBeNull();
   expect(readSession(signToken(claims, sessionKey(SECRET)), { env })?.user.sub).toBe('mallory');

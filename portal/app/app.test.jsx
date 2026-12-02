@@ -29,6 +29,7 @@ const withCookie = (value) => cookies.mockResolvedValue({ get: (name) => (name =
 
 beforeEach(() => {
   vi.stubEnv('AUTH_TOKEN_SECRET', SECRET);
+  vi.stubEnv('AUTH_PROVIDER', 'dev'); // signed-in tests need a sign-in provider
   loadApps.mockReturnValue([billing, hr]);
   withCookie(TOKEN);
 });

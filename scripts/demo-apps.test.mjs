@@ -39,6 +39,7 @@ test('install recreates the stack with both files, never deletes the data, then 
   assert.deepEqual(s.map((x) => x.args), [[...DEMO_FILES, 'down'], [...DEMO_FILES, 'up', '-d', '--build'], [...DEMO_FILES, ...CREATE_USERS]]);
   assert.ok(s.every((x) => !x.args.includes('-v')));
   assert.equal(s[2].retry, true);
+  assert.deepEqual(s.map((x) => x.down === true), [false, true, false]);
   // The root password is read inside the container, not on this machine.
   assert.match(CREATE_USERS.at(-1), /-p "\$MONGO_INITDB_ROOT_PASSWORD" .*\/docker-entrypoint-initdb\.d\/create-app-users\.js$/);
 });
@@ -99,6 +100,17 @@ test('a failing step stops the rest, and a missing compose tool is named', async
   const b = quietIo();
   assert.equal(await main(['remove', '--podman'], { run: missing.run, ...b.io }), 1);
   assert.equal(b.errs[0], 'Could not run podman-compose: spawn x ENOENT');
+  assert.equal(b.errs.length, 1); // the stop step failed, so the stack was not stopped by us
+});
+
+test('when starting fails after the stop, it says the stack is down and how to start the shell', async () => {
+  for (const [argv, cli] of [[['install'], 'docker compose'], [['remove', '--podman'], 'podman-compose']]) {
+    const { run, calls } = fakeRun([0, 1]);
+    const { errs, io } = quietIo();
+    assert.equal(await main(argv, { run, ...io }), 1);
+    assert.equal(calls.length, 2);
+    assert.equal(errs[1], `The stack is stopped now. Start the shell again with: ${cli} -f compose.yaml up -d`);
+  }
 });
 
 test('main explains usage for anything else and runs nothing', async () => {

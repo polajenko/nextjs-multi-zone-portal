@@ -27,6 +27,7 @@ const BOB = tokenFor('bob', ['billing']);
 
 beforeEach(() => {
   vi.stubEnv('AUTH_TOKEN_SECRET', SECRET);
+  vi.stubEnv('AUTH_PROVIDER', 'dev'); // signed-in tests need a sign-in provider
   loadApps.mockReturnValue([billing, hr]);
   accessFor.mockImplementation(async (user, apps) => ({ ok: true, apps: apps.filter((a) => a.roles.some((r) => user.roles.includes(r))) }));
 });
@@ -74,6 +75,14 @@ test('a forged, unsigned or expired session counts as signed out', async () => {
   for (const token of [none, forged, expired, `${h}.${p}.abc`, 'garbage']) {
     expect((await proxy(req('/billing/api/invoices', signedIn(token, json)))).status).toBe(401);
   }
+  expect(accessFor).not.toHaveBeenCalled();
+});
+
+test('with no sign-in provider, a valid session cookie left from the demo counts as signed out', async () => {
+  vi.stubEnv('AUTH_PROVIDER', '');
+  expect((await proxy(req('/billing', signedIn(BOB, page)))).headers.get('location')).toBe('http://localhost:3000/sign-in?next=%2Fbilling');
+  expect((await proxy(req('/billing/api/invoices', signedIn(BOB, json)))).status).toBe(401);
+  expect((await (await navGET(req('/api/nav', signedIn(BOB)))).json()).user).toBeNull();
   expect(accessFor).not.toHaveBeenCalled();
 });
 

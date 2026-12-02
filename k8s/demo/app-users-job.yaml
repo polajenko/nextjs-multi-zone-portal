@@ -1,7 +1,9 @@
 # Adds the team app database users to the shared Mongo, which the shell
 # started with only the portal's user. Runs mongo/init/create-app-users.js
 # (the mongo-init ConfigMap) as Mongo's root user; it skips users that exist,
-# so running it again is safe. Retries until Mongo answers.
+# so running it again is safe. Retries until Mongo answers. A Job runs once:
+# to run it again (say, after adding an app), delete it first:
+#   kubectl delete job mongo-app-users && kubectl apply -k k8s/demo
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -27,12 +29,14 @@ spec:
           image: docker.io/library/mongo:8.0
           envFrom:
             - secretRef: { name: demo-mongo-secrets } # root and app passwords
-          # $(VAR) is filled in by Kubernetes from the env above; the
-          # passwords are hex, so they are safe in a URL.
+          # $(VAR) is filled in by Kubernetes from the env above.
           command:
             - mongosh
             - --quiet
-            - mongodb://root:$(MONGO_INITDB_ROOT_PASSWORD)@mongo:27017/admin
+            - --host=mongo
+            - --username=root
+            - --password=$(MONGO_INITDB_ROOT_PASSWORD)
+            - --authenticationDatabase=admin
             - /init/create-app-users.js
           resources:
             requests: { cpu: 50m, memory: 64Mi }

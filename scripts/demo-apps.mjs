@@ -40,19 +40,20 @@ export function composeCli(podman) {
   return podman ? ['podman-compose'] : ['docker', 'compose'];
 }
 
-// The steps for an action: { say, args, retry? }. args go after the compose CLI.
+// The steps for an action: { say, args, retry?, down? }. args go after the
+// compose CLI. `down` marks a step that runs while the stack is stopped.
 export function steps(action) {
   if (action === 'install') {
     return [
       { say: 'Stopping the stack (the data stays)', args: [...DEMO_FILES, 'down'] },
-      { say: 'Starting the shell with the demo apps', args: [...DEMO_FILES, 'up', '-d', '--build'] },
+      { say: 'Starting the shell with the demo apps', args: [...DEMO_FILES, 'up', '-d', '--build'], down: true },
       { say: 'Adding the team app database users', args: [...DEMO_FILES, ...CREATE_USERS], retry: true },
     ];
   }
   if (action === 'remove') {
     return [
       { say: 'Stopping the stack and the demo apps (the data stays)', args: [...DEMO_FILES, 'down'] },
-      { say: 'Starting the empty shell', args: [...SHELL_FILES, 'up', '-d'] },
+      { say: 'Starting the empty shell', args: [...SHELL_FILES, 'up', '-d'], down: true },
     ];
   }
   return null;
@@ -93,6 +94,7 @@ export async function main(argv, { run = runCommand, sleep = pause, log = consol
     if (step.retry && result.output) log(result.output.trimEnd());
     if (result.status !== 0) {
       err(result.status === null ? `Could not run ${cmd}: ${result.error?.message}` : `That step failed (exit ${result.status}). Nothing after it ran.`);
+      if (step.down) err(`The stack is stopped now. Start the shell again with: ${[cmd, ...pre, ...SHELL_FILES, 'up', '-d'].join(' ')}`);
       return 1;
     }
   }

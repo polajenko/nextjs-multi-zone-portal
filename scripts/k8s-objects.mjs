@@ -3,7 +3,7 @@
 // from files outside it: the Secrets (from the git-ignored .env) and the
 // ConfigMaps made from repository files. Pipe it to kubectl:
 //
-//   node scripts/k8s-objects.mjs shell | kubectl apply -f -   # before: kubectl apply -k k8s
+//   node scripts/k8s-objects.mjs shell | kubectl apply -f -   # before: kubectl apply -k k8s/shell
 //   node scripts/k8s-objects.mjs demo  | kubectl apply -f -   # before: kubectl apply -k k8s/demo
 //
 // shell: portal-secrets, mongo-secrets, and mongo-init (mongo/init/create-app-users.js).

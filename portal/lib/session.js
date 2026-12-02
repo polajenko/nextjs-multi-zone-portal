@@ -1,3 +1,4 @@
+import { authProvider } from './auth-provider.js';
 import { ISSUER, SESSION_AUDIENCE, appKey, sessionKey, signToken, verifyToken } from './jwt.js';
 import { isPortalPath } from './widgets.js';
 
@@ -6,8 +7,11 @@ import { isPortalPath } from './widgets.js';
 export const SESSION_COOKIE = 'portal_session';
 
 // The user for a cookie value, as { user, token }, or null when there is no
-// valid session token. Never throws.
+// valid session token. Never throws. With no sign-in provider (the shell),
+// nobody is signed in: a cookie left from the demo, signed with the same
+// secret, counts for nothing.
 export function readSession(token, { env = process.env, now = Date.now() } = {}) {
+  if (authProvider(env, () => {}) === 'none') return null;
   const user = verifyToken(token, sessionKey(env.AUTH_TOKEN_SECRET), { audience: SESSION_AUDIENCE, now });
   return user ? { user, token } : null;
 }
