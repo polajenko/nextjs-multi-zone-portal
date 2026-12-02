@@ -22,13 +22,44 @@ Five containers:
 | `support` | Support team app, served under `/support` | no, only through the portal |
 | `mongo` | One shared MongoDB server. Each team has its own database in it; the portal has one too (`portal`, for access grants). | not published |
 
+**The portal and Mongo are the shell.** On its own the shell has no apps and
+nobody can sign in. The three team apps, the made-up users and the
+development sign-in are a **demo add-on** you install on top of a running
+shell, and remove again, with one command.
+
 ## Run it
+
+**The shell** (portal and Mongo, no apps, no sign-in):
 
 ```bash
 node scripts/setup-env.mjs        # once per machine: writes .env with new random secrets
 docker compose up --build -d      # or: podman-compose up --build -d
-open http://localhost:3000
+open http://localhost:3000        # "No apps are set up in this portal yet."
 ```
+
+**Add the demo apps** to the running shell, and take them away again:
+
+```bash
+node scripts/demo-apps.mjs install            # adds billing, hr, support, demo users, dev sign-in
+node scripts/demo-apps.mjs remove             # back to the empty shell
+node scripts/demo-apps.mjs install --podman   # the same with podman-compose (also for remove)
+```
+
+`install` stops the stack (the data stays), starts it again with
+`compose.apps.yaml` on top of `compose.yaml`, and adds the team apps'
+database users to Mongo. It takes a minute or two the first time, while the
+app images build. `remove` stops everything and starts the shell alone; the
+team apps' data stays in Mongo, unused. Both work whether the stack is
+running or not. Without `--podman` they use `docker compose`. To do it by
+hand: `docker compose -f compose.yaml -f compose.apps.yaml up --build -d`.
+
+**Who can sign in** is set by `AUTH_PROVIDER` on the portal:
+
+| `AUTH_PROVIDER` | Sign-in |
+|---|---|
+| not set, or `none` (the shell) | Nobody. `/sign-in` says sign-in is not set up yet, and the sign-in endpoint refuses. |
+| `dev` (set by the demo add-on) | The development stand-in: pick a demo user, no password. |
+| anything else | Counts as `none`, and the portal logs why. LDAP will be the next value. |
 
 All secrets (the sign-in token secret, the app token keys, the Mongo
 passwords) live in `.env`, which git ignores. `scripts/setup-env.mjs` makes
@@ -36,15 +67,17 @@ fresh random ones for each machine, so none is ever committed and no two
 machines share them. It never overwrites an existing `.env`. Without `.env`,
 `docker compose` stops and says to run it.
 
-Stop with `docker compose down`. Add `-v` to also delete the Mongo data. Each
-app writes its sample data the first time it reads its collection.
+Stop with `docker compose down` (with the demo apps:
+`docker compose -f compose.yaml -f compose.apps.yaml down`). Add `-v` to also
+delete the Mongo data. Each app writes its sample data the first time it
+reads its collection.
 
 Mongo requires a password, and each app has its own database user that can
 read and write only its own database (created by `mongo/init/create-app-users.js`).
-That script runs only when the data volume is empty. **If you ran an older
-version of this demo, change a database password, or make a new `.env`,
-start again with
-`docker compose down -v` and then `up`**; the sample data comes back by itself.
+Mongo runs that script by itself on an empty data volume, and `install` runs
+it again; it skips users that exist. **If you change a database password or
+make a new `.env`, start again with `docker compose down -v` and then `up`**;
+the sample data comes back by itself.
 
 ## Architecture
 
@@ -185,7 +218,8 @@ The portal container doesn't even wait for team apps to start. It has no
 
 ## The app registry
 
-`portal/config/apps.json`:
+`portal/config/apps.json`. In the shell it is `[]`. The demo add-on uses
+`demo/portal-config/apps.json` instead (the portal's `APPS_FILE` points at it):
 
 ```json
 [
@@ -236,7 +270,7 @@ every team can use it.
 1. Copy `apps/support` (the app without a hook) to `apps/<name>` and set
    `BASE_PATH` in `lib/base.js` to `/<name>`. To start from `apps/billing`
    instead, also follow "The app access hook" below for its token key.
-2. In `compose.yaml`:
+2. In `compose.apps.yaml`:
    - add a service for it, copied from `support`, with
      `MONGO_URL: mongodb://<name>:${<NAME>_DB_PASSWORD:?run node scripts/setup-env.mjs}@mongo:27017/?authSource=<name>`
      and `MONGO_DB: <name>`
@@ -248,18 +282,18 @@ every team can use it.
 4. Give the database user a password in `.env`. On a new machine,
    `node scripts/setup-env.mjs` already does it. On a machine that has a `.env`,
    add the line yourself: `echo "<NAME>_DB_PASSWORD=$(openssl rand -hex 32)" >> .env`.
-5. The database user is created only on an empty data volume, so run
-   `docker compose down -v` (deletes the sample data; it comes back by itself),
-   then `docker compose up --build -d`.
-6. Add an entry to `portal/config/apps.json`.
+5. Add an entry to `demo/portal-config/apps.json` (or, outside the demo,
+   to `portal/config/apps.json`).
+6. Run `node scripts/demo-apps.mjs install`. It recreates the stack with the
+   new networks and adds the new database user.
 
 The menu, routing and home page tile appear on the next request. The portal is
-not rebuilt (step 5 restarts it only because of the new network).
+not rebuilt (step 6 restarts it only because of the new network).
 
 ## Releasing one team app
 
 ```bash
-docker compose up --build -d billing
+docker compose -f compose.yaml -f compose.apps.yaml up --build -d billing
 ```
 
 Only billing is rebuilt and restarted. The portal and the other apps keep running.
@@ -282,8 +316,13 @@ Tested with Podman 6.2 and podman-compose 1.6 on macOS (Apple silicon):
 brew install podman podman-compose
 podman machine init && podman machine start
 node scripts/setup-env.mjs        # once per machine, as with Docker
-podman-compose up --build -d
+podman-compose up --build -d                     # the shell
+node scripts/demo-apps.mjs install --podman      # add the demo apps
 ```
+
+podman-compose appends lists from a second compose file where Docker merges
+them, so `compose.apps.yaml` and `compose.debug.yaml` list only the networks
+they add, never ones `compose.yaml` already has.
 
 The whole stack runs. Sign-in and the per-user access rules behave as they do
 on Docker, and the network isolation holds: a team app reaches only the
@@ -292,6 +331,76 @@ the internet and not the Podman VM or this Mac. Without `.env`,
 podman-compose stops with the same "run node scripts/setup-env.mjs" message.
 Docker and Podman both publish port 3000, so run one stack at a time
 (`docker compose stop` / `podman-compose down`).
+
+## Kubernetes
+
+Plain manifests, built with kustomize (part of `kubectl`):
+
+| Folder | What |
+|---|---|
+| `k8s/shell/` | The shell: the portal (Deployment and Service) and one shared Mongo (StatefulSet with a 1 GiB volume, and a Service). The registry is an empty ConfigMap mounted at `/app/config`. No team app is named anywhere. |
+| `k8s/demo/` | The demo add-on, on top of the shell: billing, hr and support on the same Mongo, a Job that adds their database users, the demo registry and users, and `AUTH_PROVIDER=dev`. |
+| `k8s/kind/` | Only for a local test cluster: a kind cluster that serves the portal on port 8080 of this machine. |
+
+**Secrets come from `.env`, never from the repository.**
+`node scripts/k8s-objects.mjs shell` (or `demo`) prints the Secrets made from
+`.env`, plus the ConfigMaps made from repository files (the Mongo user script,
+the demo config), for `kubectl apply -f -`. `k8s/shell/secret.example.yaml`
+shows the Secrets' shape with placeholders only.
+
+```bash
+# The shell
+node scripts/k8s-objects.mjs shell | kubectl apply -f -
+kubectl apply -k k8s/shell
+
+# Add the demo apps
+node scripts/k8s-objects.mjs demo | kubectl apply -f -
+kubectl apply -k k8s/demo
+
+# Back to the shell
+kubectl delete deploy,svc,job,networkpolicy,configmap,secret -l portal-demo/part=demo-apps
+kubectl apply -k k8s/shell
+```
+
+**Images.** The image names in `k8s/shell/kustomization.yaml` and
+`k8s/demo/kustomization.yaml` (`images:`) are placeholders set for a local
+kind cluster. For a real cluster, build and push each image to your registry
+and set `newName` and `newTag` there.
+
+**What the shell needs.** The portal runs as a non-root user with a read-only
+file system, and its probes call `GET /api/health`, which reads no session,
+registry or database. Its Secret is optional: with no apps and no sign-in
+provider, neither the token secret nor Mongo is used. Once you add apps and a
+sign-in provider, both are required: without the secret nobody can sign in,
+and without Mongo the access check answers "try again" (503) for every app.
+If you use a managed Mongo, leave `mongo.yaml` out and point `MONGO_URL` at it.
+
+**Network rules.** There are no compose networks in Kubernetes, so
+NetworkPolicies do the same job: Mongo accepts only pods labelled
+`portal-demo/mongo-client=true` (the portal, the demo apps and their Job), and
+the demo apps accept only the portal. They only work where the cluster's
+network plugin enforces NetworkPolicy. kind's default plugin (kindnet, kind
+0.33) does: a test pod and the hr app could not reach billing, support or
+Mongo, while the portal could.
+
+**A local cluster with kind on Podman** (rootless Podman works):
+
+```bash
+brew install kind kubectl
+KIND_EXPERIMENTAL_PROVIDER=podman kind create cluster --name portal-shell --config k8s/kind/cluster.yaml
+podman build -t localhost/portal-demo-portal:latest portal
+podman save localhost/portal-demo-portal:latest -o /tmp/portal.tar
+KIND_EXPERIMENTAL_PROVIDER=podman kind load image-archive /tmp/portal.tar --name portal-shell
+# (for the demo, the same for apps/billing, apps/hr and apps/support)
+node scripts/k8s-objects.mjs shell | kubectl apply -f -
+kubectl apply -k k8s/shell
+kubectl apply -f k8s/kind/portal-nodeport.yaml
+open http://localhost:8080
+```
+
+Port 8080 listens on all interfaces, so other devices on the LAN or tailnet
+can open it too. Remove the cluster with
+`KIND_EXPERIMENTAL_PROVIDER=podman kind delete cluster --name portal-shell`.
 
 ## Themes
 
@@ -313,7 +422,14 @@ are replaced with small fakes, so the tests need no running containers.
 cd portal && npm ci && npm test        # same in apps/billing, apps/hr, apps/support
 ```
 
-Current results: every app is at 100%.
+The repository scripts and the Mongo user script have their own tests, with
+the same 90% gate in CI:
+
+```bash
+node --test scripts/*.test.mjs mongo/*.test.mjs
+```
+
+Current results: every app and every script is at 100%.
 
 ## Continuous integration (GitHub Actions)
 
@@ -325,7 +441,7 @@ flowchart LR
     change([A push or pull request]) --> find[Find changed apps<br/>scripts/changed-apps.mjs]
     find -->|for each changed app, in parallel| app[app-ci.yml<br/>install → tests, 90% gate → build → image]
     change --> b[App boundaries<br/>no app reaches into another's folder]
-    change --> c[compose.yaml is valid]
+    change --> c[Compose files are valid]
     app & b & c --> ok{{CI ok}}
 ```
 
@@ -334,7 +450,7 @@ flowchart LR
 | Find changed apps | Compares the change with `main` and lists the app folders that changed. A change to `.github/workflows/` lists every app. |
 | App (one per changed app) | Runs `app-ci.yml`: `npm ci`, `npm test` (fails below 90% coverage), `npm run build`, `docker build` |
 | App boundaries | Fails if any app reaches a file outside its own folder through imports, CSS or `file:` dependencies (`scripts/check-boundaries.mjs`) |
-| compose.yaml is valid | `docker compose config` |
+| Compose files are valid | `docker compose config` for the shell, the shell with the demo apps, and with debugging; `kubectl kustomize` for `k8s/shell` and `k8s/demo` |
 | **CI ok** | Passes when every job that had to run passed. Apps that didn't change count as skipped, not failed. |
 
 A change to `apps/billing/` builds Billing only, plus the two quick
@@ -358,7 +474,8 @@ it doesn't have to.
 
 | Piece | Where | Required? |
 |---|---|---|
-| Sign-in (development stand-in for Entra ID) | `portal/lib/dev-idp.js`, `portal/app/sign-in/page.jsx`, `portal/config/demo-users.json` | yes, until Entra ID replaces it |
+| Choosing the sign-in (`AUTH_PROVIDER`) | `portal/lib/auth-provider.js` | yes |
+| Sign-in (development stand-in for Entra ID, only with `AUTH_PROVIDER=dev`) | `portal/lib/dev-idp.js`, `portal/app/sign-in/page.jsx`, `demo/portal-config/demo-users.json` | only for the demo |
 | Token format and check | `portal/lib/jwt.js` | yes |
 | **Portal access hook** | `portal/access/policy.js` | yes: this is the guarantee |
 | Running the hook safely (cache, fail closed) | `portal/lib/access.js` | yes |
@@ -366,7 +483,8 @@ it doesn't have to.
 
 ### Signing in (development stand-in)
 
-`/sign-in` lists the users in `portal/config/demo-users.json` (alice: admin,
+With `AUTH_PROVIDER=dev` (the demo add-on), `/sign-in` lists the users in
+the file named by `DEMO_USERS_FILE`, `demo/portal-config/demo-users.json` (alice: admin,
 bob: billing, carol: hr, dave: no roles). It says clearly that it is a
 development stand-in: there is no password. Choosing a user posts to
 `/api/sign-in`, which:
@@ -468,9 +586,10 @@ of its `roles`, or the portal database has an active, unexpired grant:
 { userId: "dave", appId: "support", active: true, expiresAt: ISODate("2027-01-01") } // expiresAt is optional
 ```
 
-The portal seeds three demo grants from `portal/config/demo-grants.json` on
-first connect (dave gets support; carol has an expired billing grant; bob has
-an inactive support grant). Seeding never overwrites a grant that exists. To
+In the demo, the portal seeds three grants from the file named by
+`DEMO_GRANTS_FILE` (`demo/portal-config/demo-grants.json`) on first connect (dave gets support; carol has an expired billing grant; bob has
+an inactive support grant). Seeding never overwrites a grant that exists, and
+the shell, which sets no `DEMO_GRANTS_FILE`, never seeds. To
 grant access by hand:
 
 ```bash
@@ -494,9 +613,9 @@ returns that aren't in the registry are ignored.
 ### The app access hook (optional)
 
 **What protects a team app is the portal hook plus the fact that only the
-portal is reachable.** Team apps publish no address of their own: `compose.yaml`
+portal is reachable.** Team apps publish no address of their own: `compose.apps.yaml`
 gives them no ports, so a bookmark or a guessed address can't skip the portal.
-For debugging, `docker compose -f compose.yaml -f compose.debug.yaml up -d`
+For debugging, `docker compose -f compose.yaml -f compose.apps.yaml -f compose.debug.yaml up -d`
 publishes them on this machine only (127.0.0.1). An app without a hook builds,
 runs and works normally behind the portal, as support does here.
 
@@ -509,7 +628,7 @@ can add its own check at any time without a portal change:
    `proxy.js` (Next.js 16's name for middleware) runs it on every request under
    the app's `basePath`, including direct loads on its own port.
 2. Give the app its own key. Add its id to `APPS_WITH_TOKEN_KEYS` in
-   `scripts/setup-env.mjs`, and in `compose.yaml` give the service
+   `scripts/setup-env.mjs`, and in `compose.apps.yaml` give the service
    `APP_TOKEN_KEY: ${<NAME>_APP_TOKEN_KEY:?run node scripts/setup-env.mjs}`.
    On a machine that already has a `.env`, add the key yourself:
 
@@ -554,7 +673,7 @@ every change goes through pull request review with the owner as code owner.
   other users. Those users would then be signed in as that team member, until
   the session expires (up to an hour), or simply be signed out. Removing this
   needs every request forwarded through a filtering fetch rather than a rewrite.
-- **On the server side, team apps can't reach each other.** `compose.yaml`
+- **On the server side, team apps can't reach each other.** `compose.apps.yaml`
   gives every app its own internal network shared only with the portal, and
   its own internal network to Mongo, so one app can't call another app's API
   or database directly. "Internal" means no traffic leaves the network

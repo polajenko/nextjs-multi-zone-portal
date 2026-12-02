@@ -6,16 +6,23 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A Next.js 16 **Multi-Zones** monorepo: a host app (`portal/`) and independently built and deployed team apps (`apps/billing`, `apps/hr`, `apps/support`), each its own container, sharing one MongoDB server (one database per app). `README.md` has the full design, diagrams and failure table.
 
+**Shell plus demo add-on (owner decision).** The portal and Mongo are the *shell*: no apps (`portal/config/apps.json` is `[]`), nobody can sign in (`AUTH_PROVIDER` unset means `none`). The team apps, `demo/portal-config/` (registry, demo users, demo grants) and the dev sign-in are a *demo add-on*: `compose.apps.yaml` on top of `compose.yaml`, or `k8s/demo` on top of `k8s/shell`. Never put a team app name in `compose.yaml`, `k8s/shell/` or the portal image.
+
 ## Commands
 
 Run everything from the repo root unless noted.
 
 ```bash
-node scripts/setup-env.mjs              # once per machine: writes the git-ignored .env with random secrets compose.yaml needs
-docker compose up --build -d            # whole stack; portal on http://localhost:3000 (Podman: `podman-compose up --build -d`)
-docker compose up --build -d billing    # rebuild/redeploy one app only
+node scripts/setup-env.mjs              # once per machine: writes the git-ignored .env with random secrets the compose files need
+docker compose up --build -d            # the shell only; portal on http://localhost:3000 (Podman: `podman-compose up --build -d`)
+node scripts/demo-apps.mjs install      # add the demo apps to the running shell (`remove` goes back; add --podman for podman-compose)
+docker compose -f compose.yaml -f compose.apps.yaml up --build -d billing   # rebuild/redeploy one demo app only
 docker compose logs portal              # registry and access-check problems are logged here
-docker compose config --quiet           # validate compose.yaml (CI does this)
+docker compose -f compose.yaml -f compose.apps.yaml config --quiet         # validate (CI also checks compose.yaml alone)
+
+node scripts/k8s-objects.mjs shell | kubectl apply -f - && kubectl apply -k k8s/shell   # Kubernetes shell (Secrets from .env)
+node scripts/k8s-objects.mjs demo | kubectl apply -f - && kubectl apply -k k8s/demo     # add the demo apps
+kubectl delete deploy,svc,job,networkpolicy,configmap,secret -l portal-demo/part=demo-apps && kubectl apply -k k8s/shell   # back to the shell
 
 cd <app> && npm ci                      # each app has its own package.json and lockfile; there is no root package
 cd <app> && npm test                    # Vitest with coverage; FAILS below 90% lines/branches/functions/statements
@@ -36,6 +43,7 @@ node --test scripts/*.test.mjs mongo/*.test.mjs
 - **The portal knows almost nothing about team apps**: only the entries in `portal/config/apps.json` (id, name, path, origin, optional roles) and the published widget JSON format. No team-specific code in `portal/`.
 - **A failing team app must never crash the portal**: every portal call into an app has a timeout and turns failure into a per-tile or per-page message. Keep new code to that standard.
 - **Team apps publish no address of their own**; only the portal is reachable. The portal's access hook is the guarantee; the app-level hook is optional.
+- Portal health route `GET /api/health` reads nothing (for probes); keep it that way.
 - Must keep working under Podman: fully qualified image names (`docker.io/library/...`), no BuildKit-only Dockerfile syntax, non-root `node` user, no `depends_on` health conditions, `:z` on bind mounts.
 
 ## How a request flows (spans several files)
@@ -49,12 +57,14 @@ node --test scripts/*.test.mjs mongo/*.test.mjs
 
 ## Sign-in and access control (stand-in for Entra ID)
 
-- `portal/lib/dev-idp.js` plus the `/sign-in` page are a **development stand-in**: pick a user from `config/demo-users.json`, get an HS256 JWT (`lib/jwt.js`, signed with the session key derived from `AUTH_TOKEN_SECRET`, min 32 chars) in the HttpOnly `portal_session` cookie. Swapping in Entra should touch only these.
+- `portal/lib/auth-provider.js` reads `AUTH_PROVIDER`: `none` (default, and for anything unknown) refuses the sign-in page and `POST /api/sign-in`; `dev` turns on the stand-in. A real provider (LDAP next) is a new value there. Demo users and grants are read only from `DEMO_USERS_FILE` / `DEMO_GRANTS_FILE` (no defaults), which only the demo add-on sets.
+- `portal/lib/dev-idp.js` plus the `/sign-in` page are a **development stand-in**: pick a user from the `DEMO_USERS_FILE`, get an HS256 JWT (`lib/jwt.js`, signed with the session key derived from `AUTH_TOKEN_SECRET`, min 32 chars) in the HttpOnly `portal_session` cookie. Swapping in Entra should touch only these.
 - `portal/access/policy.js` is **the portal access hook** (`allowedApps(user, apps, { db })`), the place for custom rules including database lookups. `lib/access.js` runs it, caches answers about 60 s and **fails closed** (errors mean no access and a 503, never an open door). The same answer drives routing, `/api/nav` and the home tiles.
 - Only the portal holds the master secret `AUTH_TOKEN_SECRET`. Session tokens and each app's tokens are signed with keys derived from it (`lib/jwt.js`: `sessionKey`, `appKey`); an app that checks tokens gets only its own key as `APP_TOKEN_KEY` (`node scripts/derive-app-key.mjs <id>`). All secrets live in the git-ignored `.env` made by `scripts/setup-env.mjs`; never put a secret in `compose.yaml`.
-- Mongo requires auth: one user per app with readWrite on its own database only, created by `mongo/init/create-app-users.js` on an empty volume (`docker compose down -v` to re-run it).
+- Mongo requires auth: one user per app with readWrite on its own database only, created by `mongo/init/create-app-users.js` on an empty volume and again by `demo-apps.mjs install` (it skips users that exist; a changed password needs `down -v`).
 - Apps never see the session token (its `aud` is `portal-session`, accepted only by the portal). For each forwarded request and widget fetch the portal strips `portal_session` and signs a separate 5-minute token whose `aud` is that app's id, sent as `Authorization: Bearer`. An app checking tokens accepts only its own id.
-- Team apps publish no ports and sit on `internal: true` networks (one per app, shared only with the portal, plus one per app to Mongo), so they cannot reach each other, this machine or the internet. Only the portal is on the normal `edge` network. `compose.debug.yaml` publishes them on 127.0.0.1 for debugging only and weakens that isolation while in use.
+- Team apps publish no ports and sit on `internal: true` networks (one per app, shared only with the portal, plus one per app to Mongo), so they cannot reach each other, this machine or the internet. Only the portal is on the normal `edge` network. `compose.debug.yaml` publishes them on 127.0.0.1 for debugging only and weakens that isolation while in use. In Kubernetes, NetworkPolicies do this job (`k8s/shell/mongo.yaml`, `k8s/demo/network-policies.yaml`).
+- Overlay files (`compose.apps.yaml`, `compose.debug.yaml`) list only the networks they *add*: podman-compose appends lists where Docker merges them.
 - **App hook is optional**: an app may add `proxy.js` + `access.js` + `lib/auth.js` (billing and hr do; support deliberately does not) to verify the token itself and apply its own `authorize(user, request)`. Never make CI require it.
 
 ## CI and repository
