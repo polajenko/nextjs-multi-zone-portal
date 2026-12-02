@@ -4,7 +4,14 @@ import { parseArgs, planCommands, kustomizeBlock, imageName, gitState, main, cli
 
 const R = 'registry.example.com/team';
 const ok = (stdout = '') => ({ status: 0, stdout });
-const gitFake = (dirty = '') => (cmd) => (cmd[1] === 'status' ? ok(dirty) : ok('abc1234\n'));
+const gitFake = (dirty = '') => (cmd) => {
+  if (cmd[1] === 'status') {
+    // Untracked files must count even if the user's git config hides them.
+    assert.ok(cmd.includes('--untracked-files=normal'), 'status must list untracked files');
+    return ok(dirty);
+  }
+  return ok('abc1234\n');
+};
 
 test('parseArgs reads every option', () => {
   const o = parseArgs(['--registry', R + '/', '--tag', 'v1', '--platform', 'linux/amd64', '--only', 'portal, hr', '--podman', '--insecure', '--allow-dirty', '--dry-run']);

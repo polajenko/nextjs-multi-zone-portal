@@ -103,7 +103,7 @@ export function kustomizeBlock(steps) {
 }
 
 export function gitState(run) {
-  const dirty = run(['git', 'status', '--porcelain']);
+  const dirty = run(['git', 'status', '--porcelain', '--untracked-files=normal']);
   const rev = run(['git', 'rev-parse', '--short', 'HEAD']);
   if (dirty.status !== 0 || rev.status !== 0) throw new Error('could not read git state (run from the repository, with at least one commit)');
   return { dirty: dirty.stdout.trim() !== '', commit: rev.stdout.trim() };

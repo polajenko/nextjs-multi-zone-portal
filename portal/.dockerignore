@@ -8,3 +8,5 @@ vitest.config.mjs
 **/*.test.jsx
 next.config.test.js
 config/demo-*.json
+# Never copy local secrets into an image.
+.env*

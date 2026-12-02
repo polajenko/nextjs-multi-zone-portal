@@ -6,3 +6,5 @@ Dockerfile
 vitest.config.mjs
 **/*.test.js
 **/*.test.jsx
+# Never copy local secrets into an image.
+.env*
