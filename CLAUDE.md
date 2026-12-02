@@ -12,7 +12,7 @@ Run everything from the repo root unless noted.
 
 ```bash
 node scripts/setup-env.mjs              # once per machine: writes the git-ignored .env with random secrets compose.yaml needs
-docker compose up --build -d            # whole stack; portal on http://localhost:3000 (also works with podman compose)
+docker compose up --build -d            # whole stack; portal on http://localhost:3000 (Podman: `podman-compose up --build -d`)
 docker compose up --build -d billing    # rebuild/redeploy one app only
 docker compose logs portal              # registry and access-check problems are logged here
 docker compose config --quiet           # validate compose.yaml (CI does this)

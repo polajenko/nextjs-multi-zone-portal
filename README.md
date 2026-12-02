@@ -26,7 +26,7 @@ Five containers:
 
 ```bash
 node scripts/setup-env.mjs        # once per machine: writes .env with new random secrets
-docker compose up --build -d      # or: podman compose up --build -d
+docker compose up --build -d      # or: podman-compose up --build -d
 open http://localhost:3000
 ```
 
@@ -261,6 +261,23 @@ Works without changes:
   hosts allow the read
 - compose uses no `depends_on` health conditions. The apps retry Mongo on the
   next request instead.
+
+Tested with Podman 6.2 and podman-compose 1.6 on macOS (Apple silicon):
+
+```bash
+brew install podman podman-compose
+podman machine init && podman machine start
+node scripts/setup-env.mjs        # once per machine, as with Docker
+podman-compose up --build -d
+```
+
+The whole stack runs. Sign-in and the per-user access rules behave as they do
+on Docker, and the network isolation holds: a team app reaches only the
+portal and its own database network, not another app (not even by IP), not
+the internet and not the Podman VM or this Mac. Without `.env`,
+podman-compose stops with the same "run node scripts/setup-env.mjs" message.
+Docker and Podman both publish port 3000, so run one stack at a time
+(`docker compose stop` / `podman-compose down`).
 
 ## Themes
 
@@ -512,8 +529,8 @@ every change goes through pull request review with the owner as code owner.
   gives every app its own internal network shared only with the portal, and
   its own internal network to Mongo, so one app can't call another app's API
   or database directly. "Internal" means no traffic leaves the network
-  (verified on Docker; on Podman, an app may still reach a host service that
-  listens on all interfaces through the network's gateway, untested). Two
+  (verified on Docker, and on Podman 6.2 with podman-compose 1.6 on macOS,
+  where even the Podman VM's own services refuse the apps). Two
   exceptions: in the browser, the first
   point above still applies; and while `compose.debug.yaml` is in use, the apps
   join normal networks and could reach each other through this machine's

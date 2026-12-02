@@ -26,10 +26,9 @@ name: portal-demo
 # directly; everything goes through the portal and its access check.
 # Every app-* and db-* network is `internal: true`: no traffic leaves it, not
 # to other networks, not to this machine and not to the internet. Verified on
-# Docker. Podman also blocks internal networks from other networks and the
-# internet (it does not keep plain networks apart on its own), but an app may
-# still reach a service on the host listening on all interfaces through the
-# network's gateway: untested, so check it before relying on it there.
+# Docker, and on Podman 6.2 with podman-compose 1.6 (macOS), where the apps
+# can't reach the Podman VM's own services either. Podman does not keep plain
+# (non-internal) networks apart on its own, so keep these internal.
 # Only `edge` is a normal network, and only the portal is on it, for its
 # published port. The apps need no internet access.
 # Adding an app: give it its own app-<name> and db-<name> networks (both
