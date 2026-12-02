@@ -2,9 +2,11 @@
 //   none (the default) - nobody can sign in. The empty shell ships like this.
 //   dev                - the development stand-in in lib/dev-idp.js: pick a
 //                        demo user, no password. Only for the demo apps.
-// A real provider (LDAP, Microsoft Entra ID) is added as another value here.
+//   ldap               - a username and password checked against a company
+//                        directory (lib/ldap-idp.js, LDAP_* settings).
+// Another provider (Microsoft Entra ID) is added as another value here.
 // Anything unknown counts as "none", so a typo never opens sign-in.
-export const PROVIDERS = ['none', 'dev'];
+export const PROVIDERS = ['none', 'dev', 'ldap'];
 
 export function authProvider(env = process.env, log = console.error) {
   const value = env.AUTH_PROVIDER || 'none';

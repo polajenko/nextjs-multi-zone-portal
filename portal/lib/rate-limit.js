@@ -1,0 +1,55 @@
+// A small in-memory limit on sign-in attempts, per key (a username, or a
+// client address). It lives in one portal process: with several portal pods,
+// each counts on its own.
+//
+// Each attempt takes a slot before the password is checked, so many attempts
+// sent at once can't slip past the limit. A successful sign-in gives the slot
+// back (see `succeeded`), so only failures count.
+export const WINDOW_MS = 15 * 60 * 1000;
+export const MAX_KEYS = 10000;
+
+export function createLimiter({ max, windowMs = WINDOW_MS, maxKeys = MAX_KEYS }) {
+  const hits = new Map(); // key -> { count, resetAt }
+  return {
+    // Takes a slot for `key`. False when the key has used up its attempts.
+    take(key, now = Date.now()) {
+      let entry = hits.get(key);
+      if (entry && entry.resetAt <= now) {
+        hits.delete(key);
+        entry = undefined;
+      }
+      if (!entry) {
+        // Full: drop the oldest key, so memory stays bounded.
+        if (hits.size >= maxKeys) hits.delete(hits.keys().next().value);
+        entry = { count: 0, resetAt: now + windowMs };
+        hits.set(key, entry);
+      }
+      if (entry.count >= max) return false;
+      entry.count += 1;
+      return true;
+    },
+    // Gives back the slot of an attempt that succeeded.
+    succeeded(key) {
+      const entry = hits.get(key);
+      if (entry) entry.count = Math.max(0, entry.count - 1);
+    },
+    size: () => hits.size,
+  };
+}
+
+// The client address for the per-address limit: the last X-Forwarded-For
+// entry. The proxy in front of the portal (an ingress) appends the address it
+// saw there; with nothing in front, Next.js fills in the connection's address,
+// but keeps a header the client sent itself. So the per-address limit only
+// holds behind a proxy; the per-username limit holds either way.
+export function clientAddress(request) {
+  const last = (request.headers.get('x-forwarded-for') ?? '').split(',').pop().trim();
+  return last || 'unknown';
+}
+
+// The LDAP sign-in limits (app/api/sign-in/route.js), per username and per
+// client address, for this process.
+export const MAX_PER_USERNAME = 5;
+export const MAX_PER_ADDRESS = 30;
+export const TOO_MANY = 'Too many sign-in attempts. Try again in a few minutes.';
+export const signInLimits = { username: createLimiter({ max: MAX_PER_USERNAME }), address: createLimiter({ max: MAX_PER_ADDRESS }) };

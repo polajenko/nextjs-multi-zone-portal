@@ -16,7 +16,7 @@ test('readSession gives the user and token for a valid cookie, and null otherwis
 });
 
 test('with no sign-in provider (the shell), even a valid session counts as signed out', () => {
-  for (const AUTH_PROVIDER of [undefined, '', 'none', 'ldap']) {
+  for (const AUTH_PROVIDER of [undefined, '', 'none', 'entra']) {
     expect(readSession(token, { env: { AUTH_TOKEN_SECRET: SECRET, AUTH_PROVIDER } })).toBeNull();
   }
 });

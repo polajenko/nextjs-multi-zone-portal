@@ -189,7 +189,7 @@ test('a crafted fragment still cannot lead away: the server checks the whole nex
 });
 
 test('with no sign-in provider (the shell), the page says sign-in is not set up and lists nobody', async () => {
-  for (const value of ['', 'none', 'ldap']) {
+  for (const value of ['', 'none', 'entra']) {
     cleanup();
     vi.stubEnv('AUTH_PROVIDER', value);
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -203,7 +203,7 @@ test('with no sign-in provider (the shell), the page says sign-in is not set up 
 });
 
 test('with no sign-in provider, POST /api/sign-in refuses a valid demo user from the portal itself', async () => {
-  for (const value of ['', 'none', 'ldap']) {
+  for (const value of ['', 'none', 'entra']) {
     vi.stubEnv('AUTH_PROVIDER', value);
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     const res = await signIn(post({ user: 'alice', next: '/' }));

@@ -1,18 +1,35 @@
 import { authProvider } from '../../../lib/auth-provider.js';
 import { TOKEN_TTL_S, issueToken } from '../../../lib/dev-idp.js';
 import { htmlHeaders, portalPage } from '../../../lib/forward.js';
-import { crossSite, isHttps, safeNext, sessionCookie } from '../../../lib/session.js';
+import { ldapSignIn } from '../../../lib/ldap-idp.js';
+import { TOO_MANY, clientAddress, signInLimits as limits } from '../../../lib/rate-limit.js';
+import { crossSite, isHttps, safeNext, sessionCookie, signSession } from '../../../lib/session.js';
 
 export const dynamic = 'force-dynamic';
 
 const html = (status, title, text) =>
   new Response(portalPage(title, title, text), { status, headers: htmlHeaders() });
 
-// POST /api/sign-in (form fields: user, next). Development stand-in: signs a
-// token for the chosen demo user, sets the session cookie and goes to `next`.
-// Refused unless AUTH_PROVIDER=dev, before anything else is read.
+const signedIn = (request, token, next) =>
+  new Response(null, {
+    status: 303,
+    headers: {
+      location: safeNext(next),
+      'set-cookie': sessionCookie(token, { secure: isHttps(request), maxAge: TOKEN_TTL_S }),
+      'cache-control': 'no-store',
+    },
+  });
+
+// POST /api/sign-in. Refused unless a sign-in provider is set, before anything
+// else is read, and refused when posted from another site.
+//   dev:  form fields user, next. Signs a token for the chosen demo user.
+//   ldap: form fields username, password, next. Checks them against the
+//         directory. The password is never logged, shown or put in a URL, and
+//         error messages leave out the username too.
+// Either way it sets the session cookie and goes to `next`.
 export async function POST(request) {
-  if (authProvider() !== 'dev') return html(403, 'Sign-in refused', 'Sign-in is not set up on this portal yet.');
+  const provider = authProvider();
+  if (provider === 'none') return html(403, 'Sign-in refused', 'Sign-in is not set up on this portal yet.');
   if (crossSite(request)) return html(403, 'Sign-in refused', 'Sign in from the portal sign-in page.');
   let form;
   try {
@@ -20,14 +37,23 @@ export async function POST(request) {
   } catch {
     return html(400, 'Sign-in failed', 'The sign-in form was not sent correctly.');
   }
-  const result = issueToken(form.get('user'));
+  if (provider === 'dev') {
+    const result = issueToken(form.get('user'));
+    if (result.error) return html(result.status, 'Sign-in failed', result.error);
+    return signedIn(request, result.token, form.get('next'));
+  }
+
+  const username = form.get('username');
+  const password = form.get('password');
+  const userKey = typeof username === 'string' ? username.trim().toLowerCase() : '';
+  const address = clientAddress(request);
+  if (!limits.address.take(address)) return html(429, 'Sign-in failed', TOO_MANY);
+  if (!limits.username.take(userKey)) return html(429, 'Sign-in failed', TOO_MANY);
+  const found = await ldapSignIn(username, password);
+  if (found.error) return html(found.status, 'Sign-in failed', `${found.error} Go back to try again.`);
+  const result = signSession(found.user);
   if (result.error) return html(result.status, 'Sign-in failed', result.error);
-  return new Response(null, {
-    status: 303,
-    headers: {
-      location: safeNext(form.get('next')),
-      'set-cookie': sessionCookie(result.token, { secure: isHttps(request), maxAge: TOKEN_TTL_S }),
-      'cache-control': 'no-store',
-    },
-  });
+  limits.address.succeeded(address);
+  limits.username.succeeded(userKey);
+  return signedIn(request, result.token, form.get('next'));
 }

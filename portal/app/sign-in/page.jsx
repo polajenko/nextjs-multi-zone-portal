@@ -1,5 +1,6 @@
 import { authProvider } from '../../lib/auth-provider.js';
 import { listDemoUsers } from '../../lib/dev-idp.js';
+import { ldapConfig } from '../../lib/ldap-idp.js';
 import { secretProblem } from '../../lib/jwt.js';
 import { safeNext } from '../../lib/session.js';
 import { CARRY_HASH_SCRIPT } from '../../lib/sign-in-script.js';
@@ -7,11 +8,15 @@ import { CARRY_HASH_SCRIPT } from '../../lib/sign-in-script.js';
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Sign in · Company Portal' };
 
-// DEVELOPMENT STAND-IN for Microsoft Entra ID sign-in: pick a demo user, no
-// password. Each button posts to /api/sign-in, which sets the session cookie.
-// Shown only when AUTH_PROVIDER=dev; otherwise the page says sign-in is not set up.
+// The sign-in page, by AUTH_PROVIDER:
+//   dev:  DEVELOPMENT STAND-IN for Microsoft Entra ID sign-in: pick a demo
+//         user, no password. Each button posts to /api/sign-in.
+//   ldap: a username and password form that posts to /api/sign-in.
+//   none: says sign-in is not set up.
+// Either form keeps `next`, so the user returns where they were going.
 export default async function SignIn({ searchParams }) {
-  if (authProvider() !== 'dev') {
+  const provider = authProvider();
+  if (provider === 'none') {
     return (
       <>
         <h1 className="display mb-4 text-4xl text-heading">Sign in</h1>
@@ -22,6 +27,7 @@ export default async function SignIn({ searchParams }) {
   const params = await searchParams;
   const next = safeNext(typeof params?.next === 'string' ? params.next : '/');
   const problem = secretProblem(process.env.AUTH_TOKEN_SECRET);
+  if (provider === 'ldap') return <LdapForm next={next} problem={problem ?? ldapConfig().problem} />;
   const users = listDemoUsers();
   return (
     <>
@@ -44,6 +50,33 @@ export default async function SignIn({ searchParams }) {
             </li>
           ))}
         </ul>
+      )}
+      <script dangerouslySetInnerHTML={{ __html: CARRY_HASH_SCRIPT }} />
+    </>
+  );
+}
+
+const field = 'min-h-11 w-full rounded-button border border-line bg-surface px-3 text-ink';
+
+function LdapForm({ next, problem }) {
+  return (
+    <>
+      <h1 className="display mb-4 text-4xl text-heading">Sign in</h1>
+      {problem ? (
+        <p className="mb-4 text-brand-text">Sign-in is turned off: {problem}</p>
+      ) : (
+        <form method="post" action="/api/sign-in" className="grid max-w-sm gap-3">
+          <label className="grid gap-1">
+            Username
+            <input className={field} name="username" autoComplete="username" autoCapitalize="none" spellCheck="false" required />
+          </label>
+          <label className="grid gap-1">
+            Password
+            <input className={field} name="password" type="password" autoComplete="current-password" required />
+          </label>
+          <input type="hidden" name="next" value={next} />
+          <button className="min-h-11 rounded-button border border-line bg-surface px-4 text-ink hover:border-brand" type="submit">Sign in</button>
+        </form>
       )}
       <script dangerouslySetInnerHTML={{ __html: CARRY_HASH_SCRIPT }} />
     </>
