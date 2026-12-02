@@ -224,7 +224,8 @@ test('open mode: the sign-in page says no sign-in is needed and links on to the 
   vi.stubEnv('AUTH_TOKEN_SECRET', '');
   render(await SignIn({ searchParams: Promise.resolve({ next: '//evil.com' }) }));
   expect(screen.getByText(/The demo is turned off: AUTH_TOKEN_SECRET is missing/)).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'Continue' }).getAttribute('href')).toBe('/');
+  // No Continue: it would only lead back here.
+  expect(screen.queryByRole('link', { name: 'Continue' })).toBeNull();
 });
 
 test('open mode: POST /api/sign-in sets no cookie and goes to the safe next', async () => {

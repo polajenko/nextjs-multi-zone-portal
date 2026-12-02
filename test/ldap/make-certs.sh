@@ -2,11 +2,12 @@
 # TEST ONLY: runs in the OpenLDAP container of compose.ldap-test.yaml before
 # the server starts. The first time (empty ldap-test-certs volume) it makes a
 # fresh test CA and a server certificate for the name "openldap", signs it,
-# and throws the CA's private key away. The portal trusts ca.crt through
+# and throws the CA's private key away. It makes new ones when the old ones
+# end within a day (they last 30 days). The portal trusts ca.crt through
 # LDAP_CA_FILE. Nothing here is committed or reused elsewhere.
 set -eu
 dir=/container/service/slapd/assets/certs
-if [ ! -s "$dir/ca.crt" ]; then
+if [ ! -s "$dir/ca.crt" ] || ! openssl x509 -checkend 86400 -noout -in "$dir/ldap.crt" >/dev/null 2>&1; then
   tmp=$(mktemp -d)
   openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=portal-demo LDAP test CA" \
     -keyout "$tmp/ca.key" -out "$tmp/ca.crt" 2>/dev/null

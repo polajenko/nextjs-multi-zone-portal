@@ -33,8 +33,11 @@ export default async function SignIn({ searchParams }) {
       <>
         <h1 className="display mb-4 text-4xl text-heading">Sign in</h1>
         <p className="mb-4">This portal is in demo mode: there is no sign-in, everyone gets in as Guest.</p>
-        {problem && <p className="mb-4 text-brand-text">The demo is turned off: {problem}</p>}
-        <a className="text-brand-text underline" href={next}>Continue</a>
+        {problem ? (
+          <p className="mb-4 text-brand-text">The demo is turned off: {problem}</p>
+        ) : (
+          <a className="text-brand-text underline" href={next}>Continue</a>
+        )}
       </>
     );
   }

@@ -72,6 +72,8 @@ test('a session secret that is missing or short refuses even after the directory
   expect(res.status).toBe(503);
   expect(res.headers.has('set-cookie')).toBe(false);
   expect(await res.text()).toContain('Sign-in is turned off: AUTH_TOKEN_SECRET is missing');
+  // The directory said yes, so these attempts don't use up the limit.
+  for (let i = 0; i < 7; i += 1) expect((await signIn(post({ username: 'alice', password: 'alice-pw' }))).status).toBe(503);
 });
 
 test('a post from another site, or one that is not a form, is refused before the directory is asked', async () => {

@@ -64,10 +64,10 @@ export async function POST(request) {
     return html(429, 'Sign-in failed', TOO_MANY);
   }
   const found = await ldapSignIn(username, password);
-  if (found.status === 503) giveBack({ address: true, username: true });
+  // Only a wrong username or password (401) counts.
+  if (found.status !== 401) giveBack({ address: true, username: true });
   if (found.error) return html(found.status, 'Sign-in failed', `${found.error} Go back to try again.`);
   const result = signSession(found.user);
   if (result.error) return html(result.status, 'Sign-in failed', result.error);
-  giveBack({ address: true, username: true });
   return signedIn(request, result.token, form.get('next'));
 }

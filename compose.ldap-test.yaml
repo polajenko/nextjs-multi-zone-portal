@@ -3,7 +3,8 @@
 # for anything real: the people, passwords and admin password below are made
 # up (see test/ldap/seed.ldif).
 #   podman-compose -f compose.yaml -f compose.ldap-test.yaml up --build -d
-#   podman-compose -f compose.yaml -f compose.ldap-test.yaml down -v   # -v also drops the test certificates
+#   podman-compose -f compose.yaml -f compose.ldap-test.yaml down   # no -v: that also deletes Mongo data
+#   podman volume rm portal-demo_ldap-test-certs                     # only to drop the test certificates
 # (docker compose works the same.) Sign in at http://localhost:3000/sign-in as
 # alice / alice-test-pw (admin), bob / bob-test-pw (billing) or dave /
 # dave-test-pw (no roles). See "LDAP sign-in" in README.md.

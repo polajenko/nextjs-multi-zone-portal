@@ -707,7 +707,8 @@ CA's key away; nothing is committed. Stop the demo first (both use port 3000):
 node scripts/demo-apps.mjs remove --podman && podman-compose down
 podman-compose -f compose.yaml -f compose.ldap-test.yaml up --build -d
 open http://localhost:3000/sign-in    # alice / alice-test-pw (admin), bob / bob-test-pw (billing), dave / dave-test-pw (no roles)
-podman-compose -f compose.yaml -f compose.ldap-test.yaml down -v   # -v also drops the test certificates
+podman-compose -f compose.yaml -f compose.ldap-test.yaml down   # no -v: that would also delete the shell's Mongo data
+podman volume rm portal-demo_ldap-test-certs                     # only to drop the test certificates (new ones come on the next start)
 ```
 
 The same check by hand, with curl (a post must look like it came from the
