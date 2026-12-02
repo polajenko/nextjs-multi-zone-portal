@@ -1,0 +1,75 @@
+# The portal: one Deployment and its Service.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: portal
+  labels: { app.kubernetes.io/name: portal }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: portal }
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: portal
+        portal-demo/mongo-client: "true" # allowed through mongo's NetworkPolicy
+    spec:
+      automountServiceAccountToken: false # the portal never calls the Kubernetes API
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000 # the image's "node" user, by number so Kubernetes can check it
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: portal
+          image: portal-image # set in kustomization.yaml (images)
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 3000 }
+          env:
+            # Both come from the portal-secrets Secret (secret.example.yaml shows
+            # its shape). They are optional so the empty shell starts without it:
+            # with no apps and AUTH_PROVIDER unset nobody signs in, so neither is
+            # used. Once there are apps and a sign-in, both are required: no
+            # secret means no sign-in, no Mongo means "try again" (503) on apps.
+            - name: AUTH_TOKEN_SECRET
+              valueFrom: { secretKeyRef: { name: portal-secrets, key: AUTH_TOKEN_SECRET, optional: true } }
+            - name: MONGO_URL
+              valueFrom: { secretKeyRef: { name: portal-secrets, key: MONGO_URL, optional: true } }
+            - { name: MONGO_DB, value: portal }
+          # /api/health reads no session, registry or database.
+          readinessProbe:
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /api/health, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: config, mountPath: /app/config, readOnly: true }
+            - { name: next-cache, mountPath: /app/.next/cache } # Next.js writes here
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: config
+          configMap: { name: portal-config }
+        - name: next-cache
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: portal
+  labels: { app.kubernetes.io/name: portal }
+spec:
+  selector: { app.kubernetes.io/name: portal }
+  ports:
+    - { name: http, port: 3000, targetPort: http }

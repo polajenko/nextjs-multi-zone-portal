@@ -1,0 +1,11 @@
+# Local kind cluster only: opens the portal on NodePort 30080, which
+# kind/cluster.yaml maps to port 8080 on this machine. Not part of the shell.
+apiVersion: v1
+kind: Service
+metadata:
+  name: portal-nodeport
+spec:
+  type: NodePort
+  selector: { app.kubernetes.io/name: portal }
+  ports:
+    - { name: http, port: 3000, targetPort: http, nodePort: 30080 }

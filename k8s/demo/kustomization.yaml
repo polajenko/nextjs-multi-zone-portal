@@ -1,0 +1,21 @@
+# THE DEMO ADD-ON on Kubernetes: the shell plus billing, hr and support on the
+# same Mongo, the demo registry and users, and the dev sign-in. See README.md.
+#   node scripts/k8s-objects.mjs demo | kubectl apply -f -   # app Secrets, demo config
+#   kubectl apply -k k8s/demo
+# Back to the shell:
+#   kubectl delete deploy,svc,job,networkpolicy,configmap,secret -l portal-demo/part=demo-apps
+#   kubectl apply -k k8s/shell
+resources:
+  - ../shell
+  - apps.yaml
+  - app-users-job.yaml
+  - network-policies.yaml
+
+patches:
+  - path: portal-patch.yaml
+
+images:
+  # PLACEHOLDERS, as for the portal in ../shell/kustomization.yaml.
+  - { name: billing-image, newName: localhost/portal-demo-billing, newTag: latest }
+  - { name: hr-image, newName: localhost/portal-demo-hr, newTag: latest }
+  - { name: support-image, newName: localhost/portal-demo-support, newTag: latest }

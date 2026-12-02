@@ -1,0 +1,47 @@
+# Adds the team app database users to the shared Mongo, which the shell
+# started with only the portal's user. Runs mongo/init/create-app-users.js
+# (the mongo-init ConfigMap) as Mongo's root user; it skips users that exist,
+# so running it again is safe. Retries until Mongo answers.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: mongo-app-users
+  labels: { portal-demo/part: demo-apps }
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels:
+        portal-demo/part: demo-apps
+        portal-demo/mongo-client: "true"
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: create-users
+          image: docker.io/library/mongo:8.0
+          envFrom:
+            - secretRef: { name: demo-mongo-secrets } # root and app passwords
+          # $(VAR) is filled in by Kubernetes from the env above; the
+          # passwords are hex, so they are safe in a URL.
+          command:
+            - mongosh
+            - --quiet
+            - mongodb://root:$(MONGO_INITDB_ROOT_PASSWORD)@mongo:27017/admin
+            - /init/create-app-users.js
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: init, mountPath: /init, readOnly: true }
+      volumes:
+        - name: init
+          configMap: { name: mongo-init }

@@ -1,0 +1,13 @@
+# A local test cluster only (kind runs Kubernetes inside a container).
+#   KIND_EXPERIMENTAL_PROVIDER=podman kind create cluster --name portal-shell --config k8s/kind/cluster.yaml
+# Port 8080 on this machine (all interfaces) reaches NodePort 30080 in the
+# cluster, which k8s/kind/portal-nodeport.yaml points at the portal.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 30080
+        hostPort: 8080
+        listenAddress: 0.0.0.0
+        protocol: TCP

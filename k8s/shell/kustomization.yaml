@@ -1,0 +1,22 @@
+# THE EMPTY SHELL on Kubernetes: the portal and its Mongo, no team apps,
+# nobody can sign in. See "Kubernetes" in README.md.
+#   node scripts/k8s-objects.mjs shell | kubectl apply -f -   # Secrets from .env, Mongo user script
+#   kubectl apply -k k8s/shell
+resources:
+  - portal.yaml
+  - mongo.yaml
+
+configMapGenerator:
+  # The app registry, mounted at /app/config. Empty: the shell has no apps.
+  - name: portal-config
+    literals:
+      - apps.json=[]
+
+images:
+  # PLACEHOLDER: where your cluster pulls the portal image from. Build it with
+  # `docker build -t <registry>/portal-demo-portal:<tag> portal` and push it,
+  # then set newName and newTag here. The values below suit a local kind
+  # cluster, where the image is loaded by hand (see README.md).
+  - name: portal-image
+    newName: localhost/portal-demo-portal
+    newTag: latest

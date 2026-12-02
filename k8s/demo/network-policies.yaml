@@ -1,0 +1,20 @@
+# Team apps accept traffic only from the portal, as on compose's internal
+# networks: one app can't call another, and nothing else in the cluster can
+# reach them. Mongo already accepts only pods labelled
+# portal-demo/mongo-client=true (../shell/mongo.yaml), which the apps and the user
+# Job carry. Enforced only when the network plugin supports NetworkPolicy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: team-apps-from-portal-only
+  labels: { portal-demo/part: demo-apps }
+spec:
+  podSelector:
+    matchLabels: { portal-demo/team-app: "true" }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: portal }
+      ports:
+        - { port: 3000 }

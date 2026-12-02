@@ -1,0 +1,89 @@
+# The shared Mongo, as in compose.yaml: one server, one database and user per
+# app. In the shell only the portal's user exists (made by
+# mongo/init/create-app-users.js on an empty volume, from the mongo-init
+# ConfigMap). For production, a managed Mongo is the better choice: point the
+# portal's MONGO_URL at it and leave this file out.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mongo
+  labels: { app.kubernetes.io/name: mongo }
+spec:
+  serviceName: mongo
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: mongo }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: mongo }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999 # the image's "mongodb" user
+        runAsGroup: 999
+        fsGroup: 999 # so that user can write the data volume
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: mongo
+          image: docker.io/library/mongo:8.0
+          env:
+            - { name: MONGO_INITDB_ROOT_USERNAME, value: root }
+            - name: MONGO_INITDB_ROOT_PASSWORD
+              valueFrom: { secretKeyRef: { name: mongo-secrets, key: MONGO_INITDB_ROOT_PASSWORD } }
+            - name: PORTAL_DB_PASSWORD # read by the user script
+              valueFrom: { secretKeyRef: { name: mongo-secrets, key: PORTAL_DB_PASSWORD } }
+          ports:
+            - { name: mongo, containerPort: 27017 }
+          readinessProbe:
+            tcpSocket: { port: mongo }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: mongo }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: data, mountPath: /data/db }
+            - { name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true }
+      volumes:
+        - name: init
+          configMap: { name: mongo-init }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: 1Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongo
+  labels: { app.kubernetes.io/name: mongo }
+spec:
+  selector: { app.kubernetes.io/name: mongo }
+  ports:
+    - { name: mongo, port: 27017, targetPort: mongo }
+---
+# Only pods labelled portal-demo/mongo-client=true may connect to Mongo. The
+# portal has the label; anything added later must ask for it. Enforced only
+# when the cluster's network plugin supports NetworkPolicy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mongo-clients-only
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: mongo }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { portal-demo/mongo-client: "true" }
+      ports:
+        - { port: 27017 }

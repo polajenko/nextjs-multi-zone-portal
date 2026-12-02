@@ -1,0 +1,197 @@
+# The three demo team apps. Each reads its own database on the shared Mongo,
+# as its own user, and is reachable only from the portal (network-policies.yaml).
+# They have no health route of their own, so the probes check the port.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: billing
+  labels: { app.kubernetes.io/name: billing, portal-demo/part: demo-apps }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: billing }
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: billing
+        portal-demo/team-app: "true"
+        portal-demo/mongo-client: "true"
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: billing
+          image: billing-image
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 3000 }
+          env:
+            - name: MONGO_URL
+              valueFrom: { secretKeyRef: { name: billing-secrets, key: MONGO_URL } }
+            - { name: MONGO_DB, value: billing }
+            - name: APP_TOKEN_KEY # this app's own token key
+              valueFrom: { secretKeyRef: { name: billing-secrets, key: APP_TOKEN_KEY } }
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: next-cache, mountPath: /app/.next/cache }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: next-cache, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: billing # the "origin" in demo/portal-config/apps.json: http://billing:3000
+  labels: { app.kubernetes.io/name: billing, portal-demo/part: demo-apps }
+spec:
+  selector: { app.kubernetes.io/name: billing }
+  ports:
+    - { name: http, port: 3000, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hr
+  labels: { app.kubernetes.io/name: hr, portal-demo/part: demo-apps }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: hr }
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: hr
+        portal-demo/team-app: "true"
+        portal-demo/mongo-client: "true"
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: hr
+          image: hr-image
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 3000 }
+          env:
+            - name: MONGO_URL
+              valueFrom: { secretKeyRef: { name: hr-secrets, key: MONGO_URL } }
+            - { name: MONGO_DB, value: hr }
+            - name: APP_TOKEN_KEY # this app's own token key
+              valueFrom: { secretKeyRef: { name: hr-secrets, key: APP_TOKEN_KEY } }
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: next-cache, mountPath: /app/.next/cache }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: next-cache, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hr # the "origin" in demo/portal-config/apps.json: http://hr:3000
+  labels: { app.kubernetes.io/name: hr, portal-demo/part: demo-apps }
+spec:
+  selector: { app.kubernetes.io/name: hr }
+  ports:
+    - { name: http, port: 3000, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: support
+  labels: { app.kubernetes.io/name: support, portal-demo/part: demo-apps }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: support }
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: support
+        portal-demo/team-app: "true"
+        portal-demo/mongo-client: "true"
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: support
+          image: support-image
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 3000 }
+          env:
+            - name: MONGO_URL
+              valueFrom: { secretKeyRef: { name: support-secrets, key: MONGO_URL } }
+            - { name: MONGO_DB, value: support }
+            # No token key: support has no app hook and relies on the portal's check.
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: next-cache, mountPath: /app/.next/cache }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: next-cache, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: support # the "origin" in demo/portal-config/apps.json: http://support:3000
+  labels: { app.kubernetes.io/name: support, portal-demo/part: demo-apps }
+spec:
+  selector: { app.kubernetes.io/name: support }
+  ports:
+    - { name: http, port: 3000, targetPort: http }

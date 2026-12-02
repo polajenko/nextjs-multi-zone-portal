@@ -1,0 +1,21 @@
+# The portal in demo mode: the dev sign-in, and the demo registry, users and
+# grants from the portal-demo-config ConfigMap (made by k8s-objects.mjs demo).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: portal
+spec:
+  template:
+    spec:
+      containers:
+        - name: portal
+          env:
+            - { name: AUTH_PROVIDER, value: dev }
+            - { name: APPS_FILE, value: /app/demo-config/apps.json }
+            - { name: DEMO_USERS_FILE, value: /app/demo-config/demo-users.json }
+            - { name: DEMO_GRANTS_FILE, value: /app/demo-config/demo-grants.json }
+          volumeMounts:
+            - { name: demo-config, mountPath: /app/demo-config, readOnly: true }
+      volumes:
+        - name: demo-config
+          configMap: { name: portal-demo-config }
