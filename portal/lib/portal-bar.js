@@ -86,7 +86,11 @@ export function mountPortalBar({ document, fetch, pathname, search = '', hash = 
   const prefs = header.shadow.querySelector('.prefs');
 
   // Applies a look to the bar, and to the page itself when the portal rendered
-  // it (its <html> already has data-theme). Team pages keep their own <html>.
+  // it (its <html> already has data-theme). On a team page only the mode goes
+  // further, through the standard CSS color-scheme on its <html>: an app that
+  // follows light and dark (`color-scheme: light dark`) then follows the
+  // chosen mode, and "system" hands it back to the device setting. The app's
+  // own colours and the rest of its page stay its own.
   const applyLook = () => {
     for (const { shadow } of [header, footer]) {
       const frame = shadow.querySelector('.frame');
@@ -97,6 +101,8 @@ export function mountPortalBar({ document, fetch, pathname, search = '', hash = 
     if (root.hasAttribute('data-theme')) {
       root.setAttribute('data-theme', look.theme);
       root.setAttribute('data-mode', look.mode);
+    } else {
+      root.style.colorScheme = look.mode === 'light' || look.mode === 'dark' ? look.mode : '';
     }
   };
 
@@ -124,6 +130,7 @@ export function mountPortalBar({ document, fetch, pathname, search = '', hash = 
   if (theme) {
     addChoice('Theme', theme.themes, 'theme', theme.themeCookie);
     addChoice('Mode', theme.modes, 'mode', theme.modeCookie);
+    applyLook();
   }
 
   const isCurrent = (href) =>

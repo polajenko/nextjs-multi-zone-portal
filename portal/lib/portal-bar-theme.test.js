@@ -24,6 +24,7 @@ afterEach(() => {
   for (const name of ['portal_theme', 'portal_mode']) document.cookie = `${name}=; Path=/; Max-Age=0`;
   document.documentElement.removeAttribute('data-theme');
   document.documentElement.removeAttribute('data-mode');
+  document.documentElement.style.colorScheme = '';
 });
 
 test('the bar reads the theme and mode cookies and links the theme variables itself', async () => {
@@ -80,6 +81,33 @@ test('on the portal\'s own pages the change reaches the page, on team pages it l
   await mountThemed();
   change(prefs()[0], 'signature');
   expect(document.documentElement.hasAttribute('data-theme')).toBe(false);
+});
+
+test('on team pages the mode sets the page\'s color-scheme, so apps that follow light and dark switch too', async () => {
+  document.cookie = 'portal_mode=light; Path=/';
+  await mountThemed();
+  const root = document.documentElement;
+  expect(root.style.colorScheme).toBe('light');
+  change(prefs()[1], 'dark');
+  expect(root.style.colorScheme).toBe('dark');
+  change(prefs()[1], 'system');
+  expect(root.style.colorScheme).toBe('');
+  expect(root.hasAttribute('data-mode')).toBe(false);
+});
+
+test('on the portal\'s own pages the mode stays with data-mode, not an inline color-scheme', async () => {
+  document.documentElement.setAttribute('data-theme', 'navy');
+  document.documentElement.setAttribute('data-mode', 'system');
+  await mountThemed();
+  change(prefs()[1], 'dark');
+  expect(document.documentElement.getAttribute('data-mode')).toBe('dark');
+  expect(document.documentElement.style.colorScheme).toBe('');
+});
+
+test('without theme settings the page\'s color-scheme is left alone', async () => {
+  document.documentElement.style.colorScheme = 'dark';
+  await mountPortalBar({ document, fetch: ok(), pathname: '/' });
+  expect(document.documentElement.style.colorScheme).toBe('dark');
 });
 
 test('the switcher still works when the menu cannot load', async () => {
