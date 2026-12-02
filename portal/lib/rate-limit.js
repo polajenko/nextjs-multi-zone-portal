@@ -19,12 +19,18 @@ export function createLimiter({ max, windowMs = WINDOW_MS, maxKeys = MAX_KEYS })
         entry = undefined;
       }
       if (!entry) {
-        // Full: drop the keys whose window has ended, and if that is not
-        // enough the oldest key, so memory stays bounded.
+        // Full: drop the keys whose window has ended, then the oldest key
+        // that is not locked, so memory stays bounded. A locked key is never
+        // dropped (flooding new keys must not unlock it): when every key is
+        // locked, a new key is refused.
         if (hits.size >= maxKeys) {
           for (const [k, e] of hits) if (e.resetAt <= now) hits.delete(k);
         }
-        if (hits.size >= maxKeys) hits.delete(hits.keys().next().value);
+        if (hits.size >= maxKeys) {
+          const open = [...hits].find(([, e]) => e.count < max);
+          if (!open) return false;
+          hits.delete(open[0]);
+        }
         entry = { count: 0, resetAt: now + windowMs };
         hits.set(key, entry);
       }

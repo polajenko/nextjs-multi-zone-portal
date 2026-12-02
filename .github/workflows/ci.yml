@@ -117,7 +117,10 @@ jobs:
       - name: The Kubernetes shell and demo manifests build
         run: |
           kubectl kustomize k8s/shell > /dev/null && kubectl kustomize k8s/demo > /dev/null && kubectl kustomize k8s/demo-open > /dev/null
-          kubectl create --dry-run=client --validate=false -f k8s/shell/sign-in-ldap.example.yaml -o name
+          # The LDAP example is not in a kustomization; build it in a throwaway one (no cluster needed).
+          tmp=$(mktemp -d) && cp k8s/shell/sign-in-ldap.example.yaml "$tmp/"
+          printf 'resources:\n  - sign-in-ldap.example.yaml\n' > "$tmp/kustomization.yaml"
+          kubectl kustomize "$tmp" > /dev/null
 
   ci-ok:
     name: CI ok

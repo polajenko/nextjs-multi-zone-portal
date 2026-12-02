@@ -94,7 +94,8 @@ test('after 5 failures for one username (any case or spacing) it is refused for 
 test('after 30 failures from one address it is refused, whatever the username', async () => {
   const from = { 'x-forwarded-for': '203.0.113.9' };
   for (let i = 0; i < 30; i += 1) expect((await signIn(post({ username: `user${i}`, password: 'x' }, from))).status).toBe(401);
-  expect((await signIn(post({ username: 'alice', password: 'alice-pw' }, from))).status).toBe(429);
+  // Refused by the address limit 5 times: that doesn't count against alice herself.
+  for (let i = 0; i < 6; i += 1) expect((await signIn(post({ username: 'alice', password: 'alice-pw' }, from))).status).toBe(429);
   expect((await signIn(post({ username: 'alice', password: 'alice-pw' }, { 'x-forwarded-for': '198.51.100.1' }))).status).toBe(303);
 });
 

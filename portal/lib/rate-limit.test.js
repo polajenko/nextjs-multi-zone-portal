@@ -30,14 +30,24 @@ test('when full, keys whose window has ended go first, so a locked key is kept',
   expect(limiter.take('locked', 130)).toBe(false);
 });
 
-test('memory stays bounded: when full, the oldest key is dropped', () => {
-  const limiter = createLimiter({ max: 1, maxKeys: 2 });
-  limiter.take('a', 0);
+test('memory stays bounded: when full, the oldest key that is not locked is dropped', () => {
+  const limiter = createLimiter({ max: 2, maxKeys: 2 });
+  limiter.take('locked', 0);
+  limiter.take('locked', 0);
   limiter.take('b', 0);
-  limiter.take('c', 0);
+  expect(limiter.take('c', 0)).toBe(true); // "b" goes, not the older but locked key
   expect(limiter.size()).toBe(2);
-  expect(limiter.take('a', 0)).toBe(true); // "a" was dropped, so it starts again
-  expect(limiter.take('c', 0)).toBe(false);
+  expect(limiter.take('locked', 0)).toBe(false);
+  expect(limiter.take('b', 0)).toBe(true); // "b" starts again
+});
+
+test('a flood of new keys never unlocks a locked one: when every key is locked, new keys are refused', () => {
+  const limiter = createLimiter({ max: 1, maxKeys: 2 });
+  expect(limiter.take('victim', 0)).toBe(true);
+  expect(limiter.take('junk1', 0)).toBe(true);
+  for (let i = 2; i < 50; i += 1) expect(limiter.take(`junk${i}`, 0)).toBe(false);
+  expect(limiter.take('victim', 0)).toBe(false);
+  expect(limiter.size()).toBe(2);
 });
 
 test('the client address is the last X-Forwarded-For entry, the one the nearest proxy added', () => {

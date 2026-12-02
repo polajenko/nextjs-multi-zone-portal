@@ -593,7 +593,7 @@ URL.
 | `LDAP_BIND_PASSWORD` | yes | Its password. A secret: `.env` or the secret store. |
 | `LDAP_USER_BASE` | yes | Where to search for people, e.g. `ou=people,dc=example,dc=org` |
 | `LDAP_USER_FILTER` | no | The search, with `{username}` where the typed name goes. Default `(uid={username})`. |
-| `LDAP_ID_ATTRIBUTE` | no | The attribute that becomes the user's stable id (`sub`). Default `uid`. Not the DN, which changes when people move. |
+| `LDAP_ID_ATTRIBUTE` | no | The attribute that becomes the user's stable id (`sub`). Default `uid`. Not the DN, which changes when people move. Use a text attribute: binary ones like AD's `objectGUID` don't work. |
 | `LDAP_NAME_ATTRIBUTE` | no | The display name. Default `cn`; falls back to the id. |
 | `LDAP_GROUP_BASE` | no | Set it to find groups by searching there. Unset: groups come from the user's `memberOf`. |
 | `LDAP_GROUP_FILTER` | no | The group search, with `{dn}` for the user's DN. Default `(member={dn})`. |
@@ -678,9 +678,11 @@ successful sign-in doesn't count. Two limits to know:
 - **Anyone can lock out one named user** by getting their password wrong 5
   times. The lock lasts 15 minutes and ends by itself.
 
-**Timing.** An unknown username is answered a little faster than a wrong
-password (one fewer directory step), so someone timing many requests could
-guess which usernames exist. The attempt limits slow that down.
+**Timing.** Every "wrong" answer takes at least half a second, so an unknown
+username (answered after the search) can't be told from a wrong password
+(answered after the directory checks it) by how long it took. A directory
+slower than that would still show a difference; the attempt limits slow
+down anyone timing many tries.
 
 **Kubernetes.** `k8s/shell/portal.yaml` reads `LDAP_BIND_PASSWORD` from the
 `portal-secrets` Secret and every other setting from an optional

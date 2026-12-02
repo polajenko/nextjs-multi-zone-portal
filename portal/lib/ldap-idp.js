@@ -18,6 +18,10 @@ export const UNAVAILABLE = 'Sign-in is not working right now. Try again in a few
 export const TIMEOUT_MS = 5000; // to connect, and for each LDAP operation
 export const DEADLINE_MS = 10000; // for the whole sign-in, including the StartTLS handshake
 export const MAX_USERNAME = 128;
+// Every "wrong" answer takes at least this long, so the time taken doesn't
+// tell an unknown username (answered after the search) from a wrong password
+// (answered after a bind).
+export const MIN_WRONG_MS = 500;
 export const MAX_PASSWORD = 1024;
 
 const CONTROL = /[\p{Cc}\u2028\u2029]/u; // C0 and C1 controls, DEL, line and paragraph separators
@@ -183,10 +187,11 @@ export function connectClient(config, { connect = net.connect } = {}) {
 }
 
 // An error message with the username taken out, in any case and also in its
-// escaped form, so a log line never names who tried to sign in.
-export function withoutUsername(text, username) {
+// escaped form, and the user's DN once known, so a log line never names who
+// tried to sign in. (A very short username may blank out unrelated letters.)
+export function withoutUsername(text, username, dn) {
   let out = text;
-  for (const form of new Set([username, escapeFilter(username)])) {
+  for (const form of new Set([username, escapeFilter(username), ...(dn ? [dn] : [])])) {
     out = out.replace(new RegExp(form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu'), '<username>');
   }
   return out;
@@ -224,7 +229,14 @@ const warned = new Set();
 // Checks a username and password against the directory. Returns
 // { user: { sub, name, roles } } or { status, error }. Never throws, and never
 // puts the username or password in a message or a log line.
-export async function ldapSignIn(username, password, { env = process.env, connect = connectClient, log = console.error, readFile, warnedUrls = warned, deadlineMs = DEADLINE_MS } = {}) {
+export async function ldapSignIn(username, password, { minWrongMs = MIN_WRONG_MS, ...options } = {}) {
+  const started = Date.now();
+  const result = await check(username, password, options);
+  if (result.status === 401) await sleep(started + minWrongMs - Date.now());
+  return result;
+}
+
+async function check(username, password, { env = process.env, connect = connectClient, log = console.error, readFile, warnedUrls = warned, deadlineMs = DEADLINE_MS }) {
   const { config, problem } = ldapConfig(env, readFile ? { readFile } : undefined);
   if (problem) {
     log(`LDAP sign-in is turned off: ${problem}`);
@@ -237,6 +249,7 @@ export async function ldapSignIn(username, password, { env = process.env, connec
   if (!usernameOk(username) || !passwordOk(password)) return { status: 401, error: WRONG };
 
   let client;
+  let dn;
   let stage = 'connect';
   const run = async () => {
     client = connect(config);
@@ -253,6 +266,7 @@ export async function ldapSignIn(username, password, { env = process.env, connec
     const { searchEntries } = await client.search(config.userBase, { scope: 'sub', filter, attributes, sizeLimit: 2, timeLimit: TIMEOUT_MS / 1000 });
     if (searchEntries.length !== 1) throw new Refused();
     const [entry] = searchEntries;
+    dn = entry.dn;
     const ids = values(entry, config.idAttribute);
     if (ids.length !== 1) {
       log(`LDAP sign-in refused: the matching entry has no single ${config.idAttribute} value.`);
@@ -280,7 +294,7 @@ export async function ldapSignIn(username, password, { env = process.env, connec
     return { user: await withDeadline(run(), deadlineMs) };
   } catch (err) {
     if (err instanceof Refused) return { status: 401, error: WRONG };
-    const reason = withoutUsername(String(err?.message ?? err), username);
+    const reason = withoutUsername(String(err?.message ?? err), username, dn);
     log(`LDAP sign-in could not finish (${stage}): ${reason}`);
     return { status: 503, error: UNAVAILABLE };
   } finally {

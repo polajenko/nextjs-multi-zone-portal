@@ -1,7 +1,7 @@
 import { InvalidCredentialsError } from 'ldapts';
 import { expect, test, vi } from 'vitest';
 import {
-  UNAVAILABLE, WRONG, connectClient, escapeFilter, fillFilter, ldapConfig, ldapSignIn, normalizeDn,
+  MIN_WRONG_MS, UNAVAILABLE, WRONG, connectClient, escapeFilter, fillFilter, ldapConfig, ldapSignIn, normalizeDn,
   parseRoleMap, passwordOk, rolesFor, usernameOk, values, withoutUsername,
 } from './ldap-idp.js';
 
@@ -45,7 +45,7 @@ function fakeDirectory({ entries = [ALICE], groups = [], userBind = () => {}, se
 }
 
 const signIn = (username, password, dir, options = {}) =>
-  ldapSignIn(username, password, { env: ENV, connect: dir.connect, log: vi.fn(), ...options });
+  ldapSignIn(username, password, { env: ENV, connect: dir.connect, log: vi.fn(), minWrongMs: 0, ...options });
 
 test('escapeFilter escapes the five RFC 4515 characters and nothing else', () => {
   expect(escapeFilter('alice')).toBe('alice');
@@ -172,6 +172,32 @@ test('with StartTLS the client may open one plain connection only, so a silent r
   const socket = real.clientOptions.createConnection(1, '127.0.0.1');
   socket.on('error', () => {});
   socket.destroy();
+});
+
+test('every "wrong" answer takes the same minimum time, whether or not the user exists', async () => {
+  const wrongPassword = () => { throw new InvalidCredentialsError('Invalid Credentials'); };
+  for (const [username, password, dir] of [
+    ['nobody', 'pw', fakeDirectory({ entries: [] })],
+    ['alice', 'bad', fakeDirectory({ userBind: wrongPassword })],
+    ['alice', '', fakeDirectory()],
+  ]) {
+    const started = Date.now();
+    expect(await signIn(username, password, dir, { minWrongMs: 60 })).toEqual({ status: 401, error: WRONG });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(55);
+  }
+  // A good sign-in and a "not working" answer are not held back.
+  const started = Date.now();
+  expect((await signIn('alice', 'pw', fakeDirectory(), { minWrongMs: 5000 })).user.sub).toBe('alice');
+  expect((await signIn('alice', 'pw', fakeDirectory(), { minWrongMs: 5000, env: { ...ENV, LDAP_URL: '' } })).status).toBe(503);
+  expect(Date.now() - started).toBeLessThan(1000);
+  expect(MIN_WRONG_MS).toBe(500);
+});
+
+test('a log line drops the user\'s DN once it is known', async () => {
+  const log = vi.fn();
+  const dir = fakeDirectory({ entries: [{ dn: 'cn=Alice Smith,ou=people', uid: 'a1' }], userBind: () => { throw new Error('locked: cn=Alice Smith,ou=people'); } });
+  await signIn('a1', 'pw', dir, { log });
+  expect(log).toHaveBeenCalledWith('LDAP sign-in could not finish (user bind): locked: <username>');
 });
 
 test('withoutUsername takes the username out of a message in any case and in its escaped form', () => {
@@ -343,7 +369,7 @@ test('closing never holds the answer up: a failing or hanging unbind is ignored'
 test('a client that cannot even be made is "not working"', async () => {
   const log = vi.fn();
   const connect = () => { throw new Error('bad url'); };
-  expect(await ldapSignIn('alice', 'pw', { env: ENV, connect, log })).toEqual({ status: 503, error: UNAVAILABLE });
+  expect(await ldapSignIn('alice', 'pw', { env: ENV, connect, log, minWrongMs: 0 })).toEqual({ status: 503, error: UNAVAILABLE });
   expect(log).toHaveBeenCalledWith('LDAP sign-in could not finish (connect): bad url');
 });
 
