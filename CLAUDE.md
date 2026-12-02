@@ -18,7 +18,9 @@ docker compose up --build -d            # the shell only; portal on http://local
 node scripts/demo-apps.mjs install      # add the demo apps to the running shell (`remove` goes back; add --podman for podman-compose)
 docker compose -f compose.yaml -f compose.apps.yaml up --build -d billing   # rebuild/redeploy one demo app only
 docker compose logs portal              # registry and access-check problems are logged here
-docker compose -f compose.yaml -f compose.apps.yaml config --quiet         # validate (CI also checks compose.yaml alone)
+docker compose -f compose.yaml -f compose.apps.yaml config --quiet         # validate (CI also checks compose.yaml alone and with compose.ldap-test.yaml)
+AUTH_PROVIDER=open node scripts/demo-apps.mjs install --podman             # the demo with no sign-in (open mode)
+podman-compose -f compose.yaml -f compose.ldap-test.yaml up --build -d    # the shell with LDAP sign-in against a test OpenLDAP (stop the demo first)
 
 node scripts/k8s-objects.mjs shell | kubectl apply -f - && kubectl apply -k k8s/shell   # Kubernetes shell (Secrets from .env)
 node scripts/k8s-objects.mjs demo | kubectl apply -f - && kubectl apply -k k8s/demo     # add the demo apps
@@ -57,7 +59,9 @@ node --test scripts/*.test.mjs mongo/*.test.mjs
 
 ## Sign-in and access control (stand-in for Entra ID)
 
-- `portal/lib/auth-provider.js` reads `AUTH_PROVIDER`: `none` (default, and for anything unknown) refuses the sign-in page and `POST /api/sign-in`; `dev` turns on the stand-in. A real provider (LDAP next) is a new value there. Demo users and grants are read only from `DEMO_USERS_FILE` / `DEMO_GRANTS_FILE` (no defaults), which only the demo add-on sets.
+- `portal/lib/auth-provider.js` reads `AUTH_PROVIDER`: `none` (default, and for anything unknown, spelled exactly) refuses the sign-in page and `POST /api/sign-in`; `dev` turns on the stand-in; `ldap` checks a username and password against a directory; `open` is demo mode with no sign-in. A new provider (Entra ID next) is a new value there. Demo users and grants are read only from `DEMO_USERS_FILE` / `DEMO_GRANTS_FILE` (no defaults), which only the demo add-on sets.
+- `ldap`: `portal/lib/ldap-idp.js` (all `LDAP_*` settings; search with the service account, then bind as the user; RFC 4515 escaping; blank passwords refused before any bind; one generic "username or password is wrong"; ldaps:// or StartTLS with `rejectUnauthorized: true` forced, plain ldap:// only with `LDAP_ALLOW_INSECURE=true`) and `portal/lib/rate-limit.js` (in-memory, per pod: 5 failures per username, 30 per address, 15 minutes). Roles come only from `LDAP_ROLE_MAP`; `sub` is `LDAP_ID_ATTRIBUTE`, never the DN. Every sign-in signs its token with `signSession` in `lib/session.js`. `ldapts` is pinned exactly (9.2.0). Live test: `compose.ldap-test.yaml` plus `test/ldap/` (made-up users; test CA made at run time).
+- `open`: `readSession` returns the guest (`sub` "guest", roles from `OPEN_MODE_ROLES`, default `admin`) for every request and ignores cookies; the access hook and per-app tokens still run. `instrumentation.js` logs a start-up warning. `compose.apps.yaml` takes `AUTH_PROVIDER` from `.env`/the shell (default `dev`); `k8s/demo-open` is the Kubernetes variant. Never for real data.
 - `portal/lib/dev-idp.js` plus the `/sign-in` page are a **development stand-in**: pick a user from the `DEMO_USERS_FILE`, get an HS256 JWT (`lib/jwt.js`, signed with the session key derived from `AUTH_TOKEN_SECRET`, min 32 chars) in the HttpOnly `portal_session` cookie. Swapping in Entra should touch only these.
 - `portal/access/policy.js` is **the portal access hook** (`allowedApps(user, apps, { db })`), the place for custom rules including database lookups. `lib/access.js` runs it, caches answers about 60 s and **fails closed** (errors mean no access and a 503, never an open door). The same answer drives routing, `/api/nav` and the home tiles.
 - Only the portal holds the master secret `AUTH_TOKEN_SECRET`. Session tokens and each app's tokens are signed with keys derived from it (`lib/jwt.js`: `sessionKey`, `appKey`); an app that checks tokens gets only its own key as `APP_TOKEN_KEY` (`node scripts/derive-app-key.mjs <id>`). All secrets live in the git-ignored `.env` made by `scripts/setup-env.mjs`; never put a secret in `compose.yaml`.

@@ -343,13 +343,15 @@ Plain manifests, built with kustomize (part of `kubectl`):
 |---|---|
 | `k8s/shell/` | The shell: the portal (Deployment and Service) and one shared Mongo (StatefulSet with a 1 GiB volume, and a Service). The registry is an empty ConfigMap mounted at `/app/config`. No team app is named anywhere. |
 | `k8s/demo/` | The demo add-on, on top of the shell: billing, hr and support on the same Mongo, a Job that adds their database users, the demo registry and users, and `AUTH_PROVIDER=dev`. |
+| `k8s/demo-open/` | The same demo in open mode (`AUTH_PROVIDER=open`, no sign-in). See [Open mode](#open-mode-demo-with-no-sign-in). |
 | `k8s/kind/` | Only for a local test cluster: a kind cluster that serves the portal on port 8080 of this machine. |
 
 **Secrets come from `.env`, never from the repository.**
 `node scripts/k8s-objects.mjs shell` (or `demo`) prints the Secrets made from
 `.env`, plus the ConfigMaps made from repository files (the Mongo user script,
 the demo config), for `kubectl apply -f -`. `k8s/shell/secret.example.yaml`
-shows the Secrets' shape with placeholders only.
+shows the Secrets' shape with placeholders only. For LDAP sign-in, see
+[LDAP sign-in](#ldap-sign-in) (`k8s/shell/sign-in-ldap.example.yaml`).
 
 ```bash
 # The shell
@@ -464,7 +466,7 @@ flowchart LR
 | Find changed apps | Compares the change with `main` and lists the app folders that changed. A change to `.github/workflows/` lists every app. |
 | App (one per changed app) | Runs `app-ci.yml`: `npm ci`, `npm test` (fails below 90% coverage), `npm run build`, `docker build` |
 | App boundaries | Fails if any app reaches a file outside its own folder through imports, CSS or `file:` dependencies (`scripts/check-boundaries.mjs`) |
-| Compose files are valid | `docker compose config` for the shell, the shell with the demo apps, and with debugging; `kubectl kustomize` for `k8s/shell` and `k8s/demo` |
+| Compose files are valid | `docker compose config` for the shell, the shell with the demo apps, with debugging, and the LDAP test overlay; `kubectl kustomize` for `k8s/shell`, `k8s/demo` and `k8s/demo-open` |
 | **CI ok** | Passes when every job that had to run passed. Apps that didn't change count as skipped, not failed. |
 
 A change to `apps/billing/` builds Billing only, plus the two quick
@@ -490,10 +492,26 @@ it doesn't have to.
 |---|---|---|
 | Choosing the sign-in (`AUTH_PROVIDER`) | `portal/lib/auth-provider.js` | yes |
 | Sign-in (development stand-in for Entra ID, only with `AUTH_PROVIDER=dev`) | `portal/lib/dev-idp.js`, `portal/app/sign-in/page.jsx`, `demo/portal-config/demo-users.json` | only for the demo |
+| LDAP sign-in (only with `AUTH_PROVIDER=ldap`) | `portal/lib/ldap-idp.js`, `portal/lib/rate-limit.js` | to sign in against a company directory |
 | Token format and check | `portal/lib/jwt.js` | yes |
 | **Portal access hook** | `portal/access/policy.js` | yes: this is the guarantee |
 | Running the hook safely (cache, fail closed) | `portal/lib/access.js` | yes |
 | App access hook | `apps/<app>/proxy.js`, `access.js`, `lib/auth.js` | **optional** (billing and hr have it, support doesn't) |
+
+### Choosing the sign-in
+
+`AUTH_PROVIDER` picks one of four. It must be spelled exactly; anything else
+counts as `none`, so a typo never opens the door.
+
+| `AUTH_PROVIDER` | Who gets in | Use it for |
+|---|---|---|
+| `none` (the default) | Nobody. `/sign-in` says sign-in is not set up and `POST /api/sign-in` answers 403. | The empty shell |
+| `dev` | Anyone, as any demo user they pick, with no password | The demo add-on (its default) |
+| `ldap` | People in your company directory, with their own password | A real setup; see [LDAP sign-in](#ldap-sign-in) |
+| `open` | Everyone, as "Guest", with no sign-in at all | Showing the demo apps; see [Open mode](#open-mode-demo-with-no-sign-in) |
+
+`dev` and `ldap` issue the same session token, so the access hook, the
+per-app tokens and the menu work the same way with either.
 
 ### Signing in (development stand-in)
 
@@ -542,6 +560,184 @@ Every token check (the portal's and each app's copy) refuses: a wrong
 signature (compared in constant time), any algorithm but HS256 (including
 "none"), a missing or past `exp` (60 seconds of clock skew allowed), the wrong
 `iss` or `aud`, and malformed input, without ever throwing.
+
+### LDAP sign-in
+
+With `AUTH_PROVIDER=ldap`, `/sign-in` shows a username and password form. The
+portal checks them against an LDAP directory (OpenLDAP or Active Directory)
+in two steps:
+
+1. It signs in to the directory with a **service account** and searches for
+   the user. The username is escaped (RFC 4515), so `*)(uid=*` is searched
+   for literally and can't widen the search.
+2. It signs in to the directory **as that user**, with the password they
+   typed. Only if the directory says yes does the portal issue the usual
+   session token.
+
+**What a user sees.** Any failure (no such user, two users with the same
+name, a wrong password, an empty password) gives the same answer: "The
+username or password is wrong." It never says which part was wrong. A
+directory that is down or slow gives "Sign-in is not working right now".
+Neither the password nor the username appears in a message, a log line or a
+URL.
+
+**Settings** (environment variables; the password goes in a secret store, never in git):
+
+| Variable | Required | What it is |
+|---|---|---|
+| `AUTH_PROVIDER` | yes | `ldap` |
+| `LDAP_URL` | yes | The directory, `ldaps://host[:port]` (or `ldap://` with StartTLS) |
+| `LDAP_START_TLS` | no | `true` to upgrade an `ldap://` connection with StartTLS |
+| `LDAP_CA_FILE` | no | A PEM file with the CA that signed the directory's certificate, when it is not publicly trusted |
+| `LDAP_BIND_DN` | yes | The service account, e.g. `cn=portal-reader,ou=services,dc=example,dc=org`. Read access is enough. |
+| `LDAP_BIND_PASSWORD` | yes | Its password. A secret: `.env` or the secret store. |
+| `LDAP_USER_BASE` | yes | Where to search for people, e.g. `ou=people,dc=example,dc=org` |
+| `LDAP_USER_FILTER` | no | The search, with `{username}` where the typed name goes. Default `(uid={username})`. |
+| `LDAP_ID_ATTRIBUTE` | no | The attribute that becomes the user's stable id (`sub`). Default `uid`. Not the DN, which changes when people move. |
+| `LDAP_NAME_ATTRIBUTE` | no | The display name. Default `cn`; falls back to the id. |
+| `LDAP_GROUP_BASE` | no | Set it to find groups by searching there. Unset: groups come from the user's `memberOf`. |
+| `LDAP_GROUP_FILTER` | no | The group search, with `{dn}` for the user's DN. Default `(member={dn})`. |
+| `LDAP_ROLE_MAP` | yes | JSON from group DN to portal roles (below) |
+| `LDAP_ALLOW_INSECURE` | no | `true` allows plain `ldap://`. Test only. |
+
+A missing or wrong setting turns sign-in off with a plain message on the
+sign-in page naming the setting (never its value), like a missing
+`AUTH_TOKEN_SECRET` does. It never lets anyone in.
+
+**OpenLDAP example:**
+
+```bash
+AUTH_PROVIDER=ldap
+LDAP_URL=ldaps://ldap.example.org
+LDAP_BIND_DN=cn=portal-reader,ou=services,dc=example,dc=org
+LDAP_BIND_PASSWORD=...                       # from your secret store
+LDAP_USER_BASE=ou=people,dc=example,dc=org
+LDAP_GROUP_BASE=ou=groups,dc=example,dc=org  # groupOfNames with member
+LDAP_ROLE_MAP={"cn=portal-admins,ou=groups,dc=example,dc=org": ["admin"], "cn=billing,ou=groups,dc=example,dc=org": ["billing"]}
+```
+
+**Active Directory example** (groups from `memberOf`, so no `LDAP_GROUP_BASE`):
+
+```bash
+AUTH_PROVIDER=ldap
+LDAP_URL=ldaps://dc1.corp.example.com
+LDAP_CA_FILE=/etc/portal/corp-root-ca.pem
+LDAP_BIND_DN=CN=svc-portal,OU=Service Accounts,DC=corp,DC=example,DC=com
+LDAP_BIND_PASSWORD=...
+LDAP_USER_BASE=OU=Staff,DC=corp,DC=example,DC=com
+LDAP_USER_FILTER=(&(objectCategory=person)(sAMAccountName={username}))
+LDAP_ID_ATTRIBUTE=sAMAccountName
+LDAP_NAME_ATTRIBUTE=displayName
+LDAP_ROLE_MAP={"CN=Portal Admins,OU=Groups,DC=corp,DC=example,DC=com": ["admin"]}
+```
+
+AD's `memberOf` lists direct groups only, not groups inside groups. To count
+nested groups, set `LDAP_GROUP_BASE` and
+`LDAP_GROUP_FILTER=(member:1.2.840.113556.1.4.1941:={dn})`.
+
+**How roles map.** Roles come only from `LDAP_ROLE_MAP`: a JSON object whose
+keys are group DNs and whose values are lists of portal roles. A user gets
+every role of every listed group they are in. Group DNs are compared ignoring
+upper and lower case and the spaces around `,` and `=`. Groups not in the map
+give nothing. A user in no mapped group still signs in, with no roles: the
+home page shows nothing they can open, unless a grant in the database gives
+them an app (see the access hook below). Use `{}` to give everyone no roles.
+
+**TLS rules.**
+
+- `ldaps://`, or `ldap://` with `LDAP_START_TLS=true`. Certificates are always
+  checked, against `LDAP_CA_FILE` if set and the system's trusted list
+  otherwise, including the host name. There is no setting to turn that off,
+  and `NODE_TLS_REJECT_UNAUTHORIZED=0` doesn't either.
+- If StartTLS fails, sign-in stops. It never carries on unencrypted.
+- Plain `ldap://` sends passwords readable on the network. The portal refuses
+  it unless `LDAP_ALLOW_INSECURE=true`, and then logs a warning on first use.
+  Only for a local test.
+
+**Time limits.** Connecting and each directory step have 5 seconds, the
+whole sign-in 10. The connection is always closed afterwards.
+
+**Too many attempts.** After 5 failed sign-ins for one username, or 30 from
+one client address, within 15 minutes, the portal answers "Too many sign-in
+attempts. Try again in a few minutes." without asking the directory. A
+successful sign-in doesn't count. Two limits to know:
+
+- **The counts live in each portal process.** With several portal pods each
+  counts on its own, and a restart forgets them. The directory's own lockout
+  policy is the real backstop.
+- **The client address is the last entry of `X-Forwarded-For`**, which the
+  proxy or ingress in front of the portal adds. With nothing in front, a
+  client can send that header itself and dodge the per-address limit; the
+  per-username limit still holds. On a plain compose setup every visitor may
+  share one address (the container network's gateway).
+
+**Timing.** An unknown username is answered a little faster than a wrong
+password (one fewer directory step), so someone timing many requests could
+guess which usernames exist. The attempt limits slow that down.
+
+**Kubernetes.** `k8s/shell/portal.yaml` reads `LDAP_BIND_PASSWORD` from the
+`portal-secrets` Secret and every other setting from an optional
+`portal-sign-in` ConfigMap; `k8s/shell/sign-in-ldap.example.yaml` shows it,
+plus an optional `portal-ldap-ca` ConfigMap for a private CA (mounted at
+`/app/ldap-ca`). Add `LDAP_BIND_PASSWORD=...` to `.env` and
+`node scripts/k8s-objects.mjs shell` puts it in `portal-secrets`.
+
+**Trying it against a real directory.** `compose.ldap-test.yaml` (test only)
+adds an OpenLDAP server (`docker.io/osixia/openldap:1.5.0`, runs on Apple
+silicon) seeded from `test/ldap/seed.ldif` with made-up people, and switches
+the shell's portal to `ldap` over `ldaps://`. On first start
+`test/ldap/make-certs.sh` makes a fresh test CA and certificate and throws the
+CA's key away; nothing is committed. Stop the demo first (both use port 3000):
+
+```bash
+node scripts/demo-apps.mjs remove --podman && podman-compose down
+podman-compose -f compose.yaml -f compose.ldap-test.yaml up --build -d
+open http://localhost:3000/sign-in    # alice / alice-test-pw (admin), bob / bob-test-pw (billing), dave / dave-test-pw (no roles)
+podman-compose -f compose.yaml -f compose.ldap-test.yaml down -v   # -v also drops the test certificates
+```
+
+The same check by hand, with curl (a post must look like it came from the
+portal's own page):
+
+```bash
+curl -i http://localhost:3000/api/sign-in -H 'origin: http://localhost:3000' -H 'sec-fetch-site: same-origin' \
+  --data-urlencode username=alice --data-urlencode password=alice-test-pw
+```
+
+Checked live on Podman (December 2026): good sign-ins for alice, bob and dave
+set the cookie with roles `admin`, `billing` and none; a wrong password, an
+unknown user, an empty or blank password, `*)(uid=*`, `*`, and a username
+with two entries all got the same 401 page, byte for byte; the sixth failed
+try for one username got 429 while other users still signed in; StartTLS
+worked; and without the test CA the portal refused (503). Reading groups from
+`memberOf` is covered by the unit tests only.
+
+### Open mode (demo with no sign-in)
+
+**Never use open mode on anything with real data.** Anyone who can reach the
+portal gets in, with no password.
+
+`AUTH_PROVIDER=open` is for showing the demo apps without anybody signing
+in. Every request is the same guest user (`sub` "guest", name "Guest"), with
+the roles in `OPEN_MODE_ROLES` (comma-separated; default `admin`, so the
+guest can open every app). Everything else still runs: the access hook
+decides which apps the guest may open, and each app gets its own signed token
+for the guest, so billing's and hr's own checks keep working. Session cookies
+are ignored. `/sign-in` says no sign-in is needed and links on, the header
+shows "Demo mode: no sign-in" and has no Sign out, and the portal logs a
+warning when it starts. It still needs `AUTH_TOKEN_SECRET`, to sign the
+apps' tokens; without it nobody gets in.
+
+```bash
+AUTH_PROVIDER=open node scripts/demo-apps.mjs install --podman   # compose: or put AUTH_PROVIDER=open in .env
+node scripts/demo-apps.mjs install --podman                      # back to the dev sign-in
+kubectl apply -k k8s/demo-open                                   # Kubernetes: the demo in open mode
+```
+
+`compose.apps.yaml` takes `AUTH_PROVIDER` from `.env` or the shell, with
+`dev` as the default. Port 3000 (and kind's 8080) listen on every interface,
+so in open mode anyone on the same network can open every demo app. Use
+`127.0.0.1:3000:3000` in `compose.yaml` to keep it to this machine.
 
 ### What happens on each request
 
@@ -744,7 +940,8 @@ only see `{ sub, name, roles }`.
 
 ## What this demo leaves out
 
-- **Real sign-in.** The sign-in page is a development stand-in. See
+- **Single sign-on.** LDAP sign-in checks a password on the portal's own
+  page. Single sign-on with Microsoft Entra ID is not built yet. See
   [Swapping in Microsoft Entra ID later](#swapping-in-microsoft-entra-id-later).
 - **Duplicated helpers.** `lib/db.js`, `lib/http.js` and `lib/auth.js` are copied into each team
   app on purpose: separate teams own separate code. A real setup could publish
